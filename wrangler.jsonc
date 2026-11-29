@@ -2,6 +2,7 @@
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "zylem",
 	"compatibility_date": "2026-11-14",
+	"previews": {},
 	"assets": {
 		"directory": "./showcase/dist",
 		"not_found_handling": "single-page-application",
