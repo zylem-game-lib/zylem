@@ -1,0 +1,17 @@
+{
+  "name": "@zylem/gpu-behavior-experiment",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./motion.ts",
+  "scripts": {
+    "benchmark": "node benchmark.mjs"
+  },
+  "dependencies": {
+    "@zylem/game-lib": "workspace:*"
+  },
+  "devDependencies": {
+    "three": "^0.187.0",
+    "webgpu": "0.6.2"
+  }
+}

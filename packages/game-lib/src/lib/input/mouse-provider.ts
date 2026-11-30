@@ -5,6 +5,7 @@ import { debugState } from '../debug/debug-state';
 import { subscribe } from 'valtio/vanilla';
 
 const DEFAULT_SENSITIVITY = 0.002;
+const PIXELS_PER_WHEEL_LINE = 16;
 
 function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value));
@@ -14,7 +15,7 @@ function resolveGameCanvas(root: HTMLElement): HTMLCanvasElement | null {
 	if (root instanceof HTMLCanvasElement) {
 		return root;
 	}
-	const direct = root.querySelector('canvas');
+	const direct = root.querySelector('canvas') ?? root.shadowRoot?.querySelector('canvas');
 	if (direct instanceof HTMLCanvasElement) {
 		return direct;
 	}
@@ -47,6 +48,9 @@ export class MouseProvider implements InputProvider {
 
 	private movementX = 0;
 	private movementY = 0;
+	private readonly captureWheel: boolean;
+	private wheelX = 0;
+	private wheelY = 0;
 
 	private pointerX = 0.5;
 	private pointerY = 0.5;
@@ -63,11 +67,10 @@ export class MouseProvider implements InputProvider {
 	private targetElement: HTMLElement;
 	private debugUnsubscribe: (() => void) | null = null;
 
-	private updatePointerPosition(clientX: number, clientY: number): void {
+	private updatePointerPosition(clientX: number, clientY: number, canvas = resolveGameCanvas(this.targetElement)): void {
 		this.pointerX = clientX / window.innerWidth;
 		this.pointerY = clientY / window.innerHeight;
 
-		const canvas = resolveGameCanvas(this.targetElement);
 		if (canvas) {
 			const rect = canvas.getBoundingClientRect();
 			if (rect.width > 0 && rect.height > 0) {
@@ -113,6 +116,20 @@ export class MouseProvider implements InputProvider {
 		this.mouseButtonDown.delete(e.button);
 	};
 
+	private onWheel = (event: WheelEvent) => {
+		if (debugState.enabled) return;
+		const canvas = resolveGameCanvas(this.targetElement);
+		if (!canvas || !event.composedPath().includes(canvas)) return;
+
+		const mode = event.deltaMode;
+		const page = mode === WheelEvent.DOM_DELTA_PAGE ? canvas.getBoundingClientRect() : undefined;
+		const unit = mode === WheelEvent.DOM_DELTA_LINE ? PIXELS_PER_WHEEL_LINE : 1;
+		this.wheelX += event.deltaX * (page?.width ?? unit);
+		this.wheelY += event.deltaY * (page?.height ?? unit);
+		this.updatePointerPosition(event.clientX, event.clientY, canvas);
+		event.preventDefault();
+	};
+
 	private onContextMenu = (e: MouseEvent) => {
 		e.preventDefault();
 	};
@@ -125,6 +142,7 @@ export class MouseProvider implements InputProvider {
 		this.sensitivity = config?.sensitivity ?? DEFAULT_SENSITIVITY;
 		this.lookMode = config?.lookMode ?? 'delta';
 		this.usePointerLock = config?.pointerLock ?? false;
+		this.captureWheel = config?.wheel ?? false;
 		this.compiledMapping = compileMapping(config?.mapping ?? null);
 
 		this.targetElement = targetElement ?? document.body;
@@ -136,6 +154,7 @@ export class MouseProvider implements InputProvider {
 		this.targetElement.addEventListener('mousedown', this.onMouseDown);
 		this.targetElement.addEventListener('mouseup', this.onMouseUp);
 		this.targetElement.addEventListener('contextmenu', this.onContextMenu);
+		if (this.captureWheel) this.targetElement.addEventListener('wheel', this.onWheel, { passive: false });
 
 		if (this.usePointerLock) {
 			document.addEventListener('pointerlockchange', this.onPointerLockChange);
@@ -153,6 +172,7 @@ export class MouseProvider implements InputProvider {
 		this.targetElement.removeEventListener('mousedown', this.onMouseDown);
 		this.targetElement.removeEventListener('mouseup', this.onMouseUp);
 		this.targetElement.removeEventListener('contextmenu', this.onContextMenu);
+		this.targetElement.removeEventListener('wheel', this.onWheel);
 		document.removeEventListener('pointerlockchange', this.onPointerLockChange);
 		this.debugUnsubscribe?.();
 		this.debugUnsubscribe = null;
@@ -166,6 +186,8 @@ export class MouseProvider implements InputProvider {
 		this.mouseButtonDown.clear();
 		this.movementX = 0;
 		this.movementY = 0;
+		this.wheelX = 0;
+		this.wheelY = 0;
 	}
 
 	// --- state helpers ---
@@ -312,6 +334,11 @@ export class MouseProvider implements InputProvider {
 		};
 
 		// Reset accumulated movement for this frame
+		if (this.captureWheel) {
+			input.wheel = debugState.enabled ? { x: 0, y: 0 } : { x: this.wheelX, y: this.wheelY };
+			this.wheelX = 0;
+			this.wheelY = 0;
+		}
 		this.movementX = 0;
 		this.movementY = 0;
 

@@ -77,6 +77,8 @@ export interface VirtualTouchConfig {
 }
 
 export interface MouseConfig {
+	/** Capture wheel and trackpad scrolling over the game canvas as per-frame pixel deltas. */
+	wheel?: boolean;
 	/** Custom mapping from mouse actions to input properties. */
 	mapping?: MouseMapping;
 	/** Whether to capture the cursor via Pointer Lock API. */

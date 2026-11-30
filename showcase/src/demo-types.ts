@@ -20,5 +20,5 @@ export interface ShowcaseDemo {
 }
 
 export type ShowcaseModule = {
-	default: () => ShowcaseDemo;
+	default: () => ShowcaseDemo | Promise<ShowcaseDemo>;
 };

@@ -47,6 +47,8 @@ export interface InputGamepad {
 		SecondaryHorizontal: AnalogState;
 		SecondaryVertical: AnalogState;
 	};
+	/** Scroll since the previous input frame in CSS pixels. Positive values scroll right and down. */
+	wheel?: { x: number; y: number };
 	/** Screen-space cursor position (normalized 0..1). Only populated by MouseProvider. */
 	pointer?: {
 		/** Window-normalized X (0 = left, 1 = right). */

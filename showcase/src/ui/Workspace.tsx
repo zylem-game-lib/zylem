@@ -110,9 +110,10 @@ const Workspace: Component = () => {
 			let cancelled = false;
 			config
 				.load()
-				.then((mod) => {
+				.then(async (mod) => {
 					if (cancelled) return;
-					setDemo(mod.default());
+					const exhibit = await mod.default();
+					if (!cancelled) setDemo(exhibit);
 				})
 				.catch((error) => {
 					if (cancelled) return;

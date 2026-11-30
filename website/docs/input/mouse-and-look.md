@@ -1,6 +1,6 @@
 ---
 title: Mouse and look
-description: useMouseLook and screen-center look
+description: Mouse buttons, look controls and wheel input
 sidebar_position: 3
 ---
 
@@ -37,6 +37,18 @@ Read `inputs.p1.pointer.centerX` / `centerY` (−1 … 1) when you need raw curs
 ## Basic mouse without look
 
 `useMouse(player, { sensitivity? })` attaches the provider without pointer lock. Custom bindings go in `mouse.mapping` on `GameInputConfig` if you need non-default button or axis targets.
+
+## Wheel and trackpad scrolling
+
+Pass `{ wheel: true }` to any mouse preset to capture scrolling over the game canvas. Each update receives the accumulated horizontal and vertical deltas in CSS pixels. Positive values scroll right and down. An idle frame reports zero on both axes. The pointer fields give the cursor location for zooming at the pointer.
+
+```ts
+stage.setInputConfiguration(useMouse('p1', { wheel: true }));
+stage.onUpdate(({ inputs }) => {
+	const scroll = inputs.p1.wheel?.y ?? 0;
+	if (scroll) dial.rotateZ(-scroll * 0.002);
+});
+```
 
 ## Pitfalls
 

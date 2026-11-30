@@ -37,7 +37,7 @@ const DEMOS_BY_SECTION: Record<SectionName, readonly string[]> = {
 	Behaviors: ['behavior-toggling'],
 	Effects: ['particle-effects'],
 	Rendering: ['ambient-occlusion', 'reflection-and-bubble'],
-	Performance: ['massive-instancing'],
+	Performance: ['massive-instancing', 'gpu-behavior-compute'],
 };
 
 export interface DemoConfig {
@@ -61,7 +61,7 @@ const demoEntries = Object.entries(allModules)
 		if (!folder || folder !== file) return null;
 		const name = folder
 			.split('-')
-			.map((word) => word === '2d' ? '2D' : word.charAt(0).toUpperCase() + word.slice(1))
+			.map((word) => word === '2d' || word === 'gpu' ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1))
 			.join(' ');
 		return {
 			id: folder,

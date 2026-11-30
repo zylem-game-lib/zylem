@@ -116,13 +116,13 @@ export function useIJKLForDirections(player: InputPlayer): GameInputConfig {
  * left click maps to LTrigger, right click to RTrigger.
  * @example stage.setInputConfiguration(useMouseLook('p1'));
  */
-export function useMouseLook(player: InputPlayer, options?: { sensitivity?: number }): GameInputConfig {
+export function useMouseLook(player: InputPlayer, options?: Pick<MouseConfig, 'sensitivity' | 'wheel'>): GameInputConfig {
 	return {
 		[player]: {
 			mouse: {
 				pointerLock: true,
 				lookMode: 'delta',
-				sensitivity: options?.sensitivity,
+				...options,
 			} satisfies MouseConfig,
 		},
 	} as GameInputConfig;
@@ -135,15 +135,15 @@ export function useMouseLook(player: InputPlayer, options?: { sensitivity?: numb
  */
 export function useScreenCenterLook(
 	player: InputPlayer,
-	options?: { maxLookDegrees?: number; lookSensitivity?: number },
+	options?: Pick<MouseConfig, 'maxLookDegrees' | 'lookSensitivity' | 'wheel'>,
 ): GameInputConfig {
 	return {
 		[player]: {
 			mouse: {
 				pointerLock: false,
 				lookMode: 'screenCenter',
+				...options,
 				maxLookDegrees: options?.maxLookDegrees ?? 45,
-				lookSensitivity: options?.lookSensitivity,
 			} satisfies MouseConfig,
 		},
 	} as GameInputConfig;
@@ -152,13 +152,14 @@ export function useScreenCenterLook(
 /**
  * Enables basic mouse input (no pointer lock) for the given player.
  * @example stage.setInputConfiguration(useMouse('p1'));
+ * @example stage.setInputConfiguration(useMouse('p1', { wheel: true })); // Read inputs.p1.wheel in onUpdate.
  */
-export function useMouse(player: InputPlayer, options?: { sensitivity?: number }): GameInputConfig {
+export function useMouse(player: InputPlayer, options?: Pick<MouseConfig, 'sensitivity' | 'wheel'>): GameInputConfig {
 	return {
 		[player]: {
 			mouse: {
 				pointerLock: false,
-				sensitivity: options?.sensitivity,
+				...options,
 			} satisfies MouseConfig,
 		},
 	} as GameInputConfig;

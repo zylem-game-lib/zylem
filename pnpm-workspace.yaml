@@ -1,5 +1,6 @@
 packages:
   - 'packages/*'
+  - 'experiments/gpu-behaviors'
   - 'website'
   - 'showcase'
 
