@@ -6,6 +6,7 @@ import type { ShowcaseDemo } from '../../demo-types';
 import ship from './zylem-ship.png';
 
 export default async function createDemo(): Promise<ShowcaseDemo> {
+	const shipCount = 10_000;
 	const bounds = { width: 100, height: 100 };
 	const overview = 108;
 	let height = overview;
@@ -13,7 +14,7 @@ export default async function createDemo(): Promise<ShowcaseDemo> {
 	const camera = createCamera({ perspective: Perspectives.Fixed2D, position, zoom: height });
 	const stage = createStage({ backgroundColor: '#101b26' }, camera);
 	stage.add(createSpriteBatch({
-		name: 'Fleet', count: 1_000, image: ship, size: { x: 1.5 * 235 / 256, y: 1.5 },
+		name: 'Fleet', count: shipCount, image: ship, size: { x: 1.5 * 235 / 256, y: 1.5 },
 		position: { x: -bounds.width / 2, y: -bounds.height / 2, z: 0 },
 		simulation: await loadAgentMotion(bounds),
 		onError: error => stage.add(createText({ text: error.message, stickToViewport: true, screenAnchor: 'center' })),
@@ -34,7 +35,7 @@ export default async function createDemo(): Promise<ShowcaseDemo> {
 
 	return {
 		game: createGame({ id: 'gpu-behavior-compute', debug: false }, stage),
-		description: 'A thousand ships accelerate, turn and wrap around the field. The GPU updates their motion and draws every ship from the same buffer.',
+		description: `${shipCount.toLocaleString('en-US')} ships accelerate, turn and wrap around the field. The GPU updates their motion and draws every ship from the same buffer.`,
 		controls: ['Scroll: Zoom at the pointer'],
 	};
 }

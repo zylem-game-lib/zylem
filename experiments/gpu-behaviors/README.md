@@ -1,6 +1,6 @@
 # GPU behavior compute
 
-Open **Performance → GPU Behavior Compute** at `/demos/gpu-behavior-compute` in the showcase. It draws 1,000 ships with `createSpriteBatch` from `@zylem/game-lib/entity`. The simulation’s WGSL kernel advances position, velocity and rotation in the same buffer the sprites read. Scroll over the game to zoom at the pointer. The exhibit requires WebGPU. [Showcase source](../../showcase/src/demos/gpu-behavior-compute/gpu-behavior-compute.ts) · [Ship artwork](https://assets.zylem.cloud/demos/general/images/zylem-ship.1df8082a.png)
+Open **Performance → GPU Behavior Compute** at `/demos/gpu-behavior-compute` in the showcase. It draws 10,000 ships with `createSpriteBatch` from `@zylem/game-lib/entity`. The simulation’s WGSL kernel advances position, velocity and rotation in the same buffer the sprites read. Scroll over the game to zoom at the pointer. The exhibit requires WebGPU. [Showcase source](../../showcase/src/demos/gpu-behavior-compute/gpu-behavior-compute.ts) · [Ship artwork](https://assets.zylem.cloud/demos/general/images/zylem-ship.1df8082a.png)
 
 To run the showcase locally, use the Node version in `.nvmrc` and run these commands from the repository root.
 
