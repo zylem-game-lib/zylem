@@ -1,33 +1,36 @@
-# GPU behavior compute experiment
+# GPU behavior compute
 
-Use matching `feat/gpu-behavior-compute` branches in zylem and simulation.
-Build the isolated simulation experiment first (no npm publication required):
+Open **Performance → GPU Behavior Compute** in the Zylem showcase, or visit `/demos/gpu-behavior-compute`. To run the showcase locally, use the Node version in `.nvmrc` and run these commands from the repository root.
 
 ```sh
-# From sibling simulation checkout:
-cargo test --manifest-path packages/runtime/experiments/gpu-behaviors/Cargo.toml
-cargo build --release --target wasm32-unknown-unknown --manifest-path packages/runtime/experiments/gpu-behaviors/Cargo.toml
-# From zylem checkout:
-pnpm install
-cd packages/game-lib
-node tests/gpu-behavior-compute.mjs ../../../simulation/packages/runtime/experiments/gpu-behaviors/target/wasm32-unknown-unknown/release/zylem_gpu_behavior_experiment.wasm
+pnpm install --frozen-lockfile
+pnpm build:lib
+pnpm showcase:dev
 ```
 
-Requires a WebGPU adapter (hardware or software Vulkan). The script uses the
-existing headless WebGPU test dependency. The benchmark compares the same
-acceleration, movement, wrap and rotation sequence in scalar Rust/WASM and
-a Rust-dispatched WGSL kernel at 1k/10k/100k instances. Both render with
-Three.js. GPU mode computes directly into a Three-owned storage buffer;
-CPU mode uploads updated WASM state every frame. The GPU is synchronized
-each frame for comparable end-to-end latency. No readback occurs during
-timed samples. Final state parity is checked separately, with wrap-aware
-floating-point tolerance.
+The exhibit creates a game, a fixed 2D camera, a stage and a sprite entity with `@zylem/game-lib`. The fleet attaches `AgentMotionBehavior` through `entity.use()`. The stage ticks the behavior once per frame, and its renderer draws the whole fleet from one instance buffer. The individual agents share a sprite entity and have no individual physics bodies.
 
-This is a draft spike, not a production stage integration or benchmark
-result. The private Three backend accessor is version-sensitive and guarded
-by assertions; if it fails, replace it with a supported buffer integration
-before promoting the design. Neither an automatic device-loss fallback nor
-a SIMD baseline is implemented yet. Existing games and Rapier are unchanged.
-Next steps: verify on the target Three version and browser, add SIMD,
-test unsupported GPU initialization and device loss, then add stage opt-in
-and map compatible behavior descriptors into a batch.
+Both processors start from the same positions, velocities, accelerations and angles. **CPU** advances the scalar Rust simulation in WASM and uploads the new state. **GPU** calls the WASM entry point that dispatches the simulation’s WGSL kernel directly into the renderer’s storage buffer. The GPU path uses Three r187’s backend storage-attribute accessors. WebGL2 can draw the CPU path with instanced vertex attributes.
+
+Choose 1 to 100,000 agents. Changing count or processor resets the simulation. **Pause** and **Resume** disable and enable the entity’s behavior. **Markers** and **Ship sprites** switch the rendering while preserving the state. Scroll to zoom at the pointer or use **Fit** to restore the field. `/demos/gpu-behavior-compute?view=ships` starts with 100 ships.
+
+## Headless benchmark
+
+After building game-lib, run the benchmark from the repository root with a WebGPU adapter supported by the `webgpu` Node binding.
+
+```sh
+node packages/game-lib/tests/gpu-behavior-compute.mjs
+```
+
+The harness drives the same game-lib entity behavior and marker renderer at a fixed 1/60 s timestep for 1k, 10k and 100k agents. Each run warms up for 30 frames, then records 120 samples of synchronized compute, upload (CPU only) and draw latency. It checks the rendered output and compares the final GPU state to the scalar reference after timing. An optional first argument selects a different build of the experiment WASM.
+
+## Simulation artifact
+
+The showcase and benchmark both load `packages/game-lib/experiments/zylem_gpu_behavior_experiment.wasm`. The bundled artifact was built with Rust 1.94.0 from the [simulation experiment at revision 1565e38](https://github.com/zylem-game-lib/simulation/tree/1565e383d4db8dec8b499ca34ac842f6b729089d/packages/runtime/experiments/gpu-behaviors). Its SHA-256 is `95230fefb2afddcfc85c8e56bd4ebced8204f24aae1aa524e12a886691f248f7`.
+
+To regenerate it, check out that revision in `simulation`, install the `wasm32-unknown-unknown` Rust target, and run the following there. Copy the resulting `zylem_gpu_behavior_experiment.wasm` from the crate’s `target/wasm32-unknown-unknown/release/` directory into `zylem/packages/game-lib/experiments/`.
+
+```sh
+cargo test --manifest-path packages/runtime/experiments/gpu-behaviors/Cargo.toml
+cargo build --release --target wasm32-unknown-unknown --manifest-path packages/runtime/experiments/gpu-behaviors/Cargo.toml
+```

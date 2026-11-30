@@ -1,7 +1,7 @@
 /**
  * Showcase exhibit registry.
  *
- * Each exhibit lives at `demos/<id>/<id>.ts` and default-exports a factory
+ * Each exhibit lives at `demos/<id>/<id>.ts` or `.tsx` and default-exports a factory
  * returning a {@link ShowcaseDemo}. Helper files whose name differs from their
  * folder, and everything under `demos/_shared/`, are ignored by the
  * folder/filename equality check.
@@ -9,7 +9,7 @@
 import type { ShowcaseModule } from './demo-types';
 import { getDemoRoutePath, normalizePathname } from './router-config';
 
-const allModules = import.meta.glob('./demos/*/*.ts');
+const allModules = import.meta.glob('./demos/*/*.{ts,tsx}');
 
 export const SECTION_ORDER = [
 	'Featured',
@@ -37,7 +37,7 @@ const DEMOS_BY_SECTION: Record<SectionName, readonly string[]> = {
 	Behaviors: ['behavior-toggling'],
 	Effects: ['particle-effects'],
 	Rendering: ['ambient-occlusion', 'reflection-and-bubble'],
-	Performance: ['massive-instancing'],
+	Performance: ['massive-instancing', 'gpu-behavior-compute'],
 };
 
 export interface DemoConfig {
@@ -55,13 +55,13 @@ export interface DemoSection {
 
 const demoEntries = Object.entries(allModules)
 	.map(([path, load]) => {
-		const match = path.match(/\/([^/]+)\/([^/]+)\.ts$/);
+		const match = path.match(/\/([^/]+)\/([^/]+)\.tsx?$/);
 		if (!match) return null;
 		const [, folder, file] = match;
 		if (!folder || folder !== file) return null;
 		const name = folder
 			.split('-')
-			.map((word) => word === '2d' ? '2D' : word.charAt(0).toUpperCase() + word.slice(1))
+			.map((word) => word === '2d' || word === 'gpu' ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1))
 			.join(' ');
 		return {
 			id: folder,

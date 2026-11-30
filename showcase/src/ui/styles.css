@@ -47,6 +47,15 @@ body {
 	overflow-y: auto;
 }
 
+.showcase-exhibits {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 6rem;
+	gap: 18px;
+	overflow-y: auto;
+}
+
 .sidebar-title {
 	color: var(--zylem-color-text);
 	text-decoration: none;

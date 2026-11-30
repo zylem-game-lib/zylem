@@ -1,4 +1,5 @@
 import { A, useLocation } from '@solidjs/router';
+import { Dynamic } from 'solid-js/web';
 import {
 	type Component,
 	For,
@@ -47,6 +48,7 @@ const InfoPanel: Component<{ demo: ShowcaseDemo; title: string }> = (props) => {
 					<For each={props.demo.controls}>{(line) => <ControlHint line={line} />}</For>
 				</ul>
 			</Show>
+			<Dynamic component={props.demo.controlsPanel} />
 		</Panel>
 	);
 };
@@ -61,25 +63,27 @@ const Sidebar: Component<{
 			<A href="/" class="sidebar-title">
 				<span class="sidebar-title-main">Zylem</span> Showcase
 			</A>
-			<For each={demoSections}>
-				{(section) => (
-					<Show when={section.demos.length > 0}>
-						<UISidebar.Section title={section.name}>
-							<For each={section.demos}>
-								{(demo) => (
-									<A
-										href={demo.routePath}
-										class={sidebarItemClass}
-										classList={{ 'is-active': props.activeId === demo.id }}
-									>
-										{demo.name}
-									</A>
-								)}
-							</For>
-						</UISidebar.Section>
-					</Show>
-				)}
-			</For>
+			<nav class="showcase-exhibits" aria-label="Exhibits">
+				<For each={demoSections}>
+					{(section) => (
+						<Show when={section.demos.length > 0}>
+							<UISidebar.Section title={section.name}>
+								<For each={section.demos}>
+									{(demo) => (
+										<A
+											href={demo.routePath}
+											class={sidebarItemClass}
+											classList={{ 'is-active': props.activeId === demo.id }}
+										>
+											{demo.name}
+										</A>
+									)}
+								</For>
+							</UISidebar.Section>
+						</Show>
+					)}
+				</For>
+			</nav>
 			<Show when={props.demo}>
 				{(demo) => <InfoPanel demo={demo()} title={props.activeName} />}
 			</Show>
