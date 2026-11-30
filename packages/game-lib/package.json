@@ -282,6 +282,7 @@
     "@recast-navigation/three": "0.44.0",
     "@sinclair/typebox": "^0.34.52",
     "@types/howler": "^2.2.13",
+    "@webgpu/types": "^0.1.74",
     "@zylem/behaviors": "^0.9.4",
 		"@zylem/bridge": "workspace:^",
     "comlink": "^4.4.2",

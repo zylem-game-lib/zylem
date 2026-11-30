@@ -1,5 +1,4 @@
 import { A, useLocation } from '@solidjs/router';
-import { Dynamic } from 'solid-js/web';
 import {
 	type Component,
 	For,
@@ -48,7 +47,6 @@ const InfoPanel: Component<{ demo: ShowcaseDemo; title: string }> = (props) => {
 					<For each={props.demo.controls}>{(line) => <ControlHint line={line} />}</For>
 				</ul>
 			</Show>
-			<Dynamic component={props.demo.controlsPanel} />
 		</Panel>
 	);
 };
@@ -63,27 +61,25 @@ const Sidebar: Component<{
 			<A href="/" class="sidebar-title">
 				<span class="sidebar-title-main">Zylem</span> Showcase
 			</A>
-			<nav class="showcase-exhibits" aria-label="Exhibits">
-				<For each={demoSections}>
-					{(section) => (
-						<Show when={section.demos.length > 0}>
-							<UISidebar.Section title={section.name}>
-								<For each={section.demos}>
-									{(demo) => (
-										<A
-											href={demo.routePath}
-											class={sidebarItemClass}
-											classList={{ 'is-active': props.activeId === demo.id }}
-										>
-											{demo.name}
-										</A>
-									)}
-								</For>
-							</UISidebar.Section>
-						</Show>
-					)}
-				</For>
-			</nav>
+			<For each={demoSections}>
+				{(section) => (
+					<Show when={section.demos.length > 0}>
+						<UISidebar.Section title={section.name}>
+							<For each={section.demos}>
+								{(demo) => (
+									<A
+										href={demo.routePath}
+										class={sidebarItemClass}
+										classList={{ 'is-active': props.activeId === demo.id }}
+									>
+										{demo.name}
+									</A>
+								)}
+							</For>
+						</UISidebar.Section>
+					</Show>
+				)}
+			</For>
 			<Show when={props.demo}>
 				{(demo) => <InfoPanel demo={demo()} title={props.activeName} />}
 			</Show>
@@ -114,9 +110,10 @@ const Workspace: Component = () => {
 			let cancelled = false;
 			config
 				.load()
-				.then((mod) => {
+				.then(async (mod) => {
 					if (cancelled) return;
-					setDemo(mod.default());
+					const exhibit = await mod.default();
+					if (!cancelled) setDemo(exhibit);
 				})
 				.catch((error) => {
 					if (cancelled) return;

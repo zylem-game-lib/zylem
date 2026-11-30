@@ -109,6 +109,7 @@ export const VirtualTouchConfigSchema = Type.Object(
 /** Mouse input configuration. */
 export const MouseConfigSchema = Type.Object(
 	{
+		wheel: Type.Optional(Type.Boolean()),
 		mapping: Type.Optional(MouseMappingSchema),
 		pointerLock: Type.Optional(Type.Boolean()),
 		sensitivity: Type.Optional(Type.Number()),

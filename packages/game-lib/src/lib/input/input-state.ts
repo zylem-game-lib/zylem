@@ -174,6 +174,12 @@ export function mergeAnalogState(a: AnalogState | undefined, b: AnalogState | un
 	};
 }
 
+/** Add scroll contributions from providers assigned to the same player. */
+export function mergeWheel(a: InputGamepad['wheel'], b: InputGamepad['wheel']): InputGamepad['wheel'] {
+	if (!a || !b) return a ?? b;
+	return { x: a.x + b.x, y: a.y + b.y };
+}
+
 /**
  * Merges two InputGamepad objects efficiently.
  * Reuses the target object structure to minimize allocations.
@@ -216,5 +222,8 @@ export function mergeInputGamepads(target: InputGamepad, source: Partial<InputGa
 	// Pointer: last-write-wins (not additive)
 	if (source.pointer) {
 		target.pointer = source.pointer;
+	}
+	if (source.wheel) {
+		target.wheel = mergeWheel(target.wheel, source.wheel);
 	}
 }

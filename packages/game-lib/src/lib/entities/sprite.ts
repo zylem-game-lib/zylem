@@ -156,7 +156,7 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
       this.spriteMap.set(image.name, index);
     });
     this.group = new Group();
-    for (const sprite of this.sprites) this.group.add(sprite);
+    this.group.add(...this.sprites);
   }
 
   protected createSpriteFromSheet(sheet: SpriteSheet) {

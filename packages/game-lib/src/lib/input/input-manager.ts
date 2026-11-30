@@ -4,7 +4,7 @@ import { GamepadProvider } from './gamepad-provider';
 import { MouseProvider } from './mouse-provider';
 import { VirtualTouchProvider } from './virtual-touch-provider';
 import { GameInputConfig, GameInputPlayerConfig } from '../game/game-interfaces';
-import { mergeButtonState, mergeAnalogState } from './input-state';
+import { mergeButtonState, mergeAnalogState, mergeWheel } from './input-state';
 
 interface PlayerEntry {
 	player: InputPlayerNumber;
@@ -170,6 +170,7 @@ export class InputManager {
 				RTrigger: mergeButtonState(a.shoulders?.RTrigger, b.shoulders?.RTrigger),
 			},
 			pointer: b.pointer ?? a.pointer,
+			wheel: mergeWheel(a.wheel, b.wheel),
 		};
 	}
 }
