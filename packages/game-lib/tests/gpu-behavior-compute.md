@@ -14,6 +14,8 @@ Both processors start from the same positions, velocities, accelerations and ang
 
 Choose 1 to 100,000 agents. Changing count or processor resets the simulation. **Pause** and **Resume** disable and enable the entity’s behavior. **Markers** and **Ship sprites** switch the rendering while preserving the state. Scroll to zoom at the pointer or use **Fit** to restore the field. `/demos/gpu-behavior-compute?view=ships` starts with 100 ships.
 
+The exhibit bundles the ship texture so each PR preview can load it from its own origin. [Original Zylem ship artwork](https://assets.zylem.cloud/demos/general/images/zylem-ship.1df8082a.png)
+
 ## Headless benchmark
 
 After building game-lib, run the benchmark from the repository root with a WebGPU adapter supported by the `webgpu` Node binding.

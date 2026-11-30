@@ -7,9 +7,9 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { prepareAgentFleet, type AgentVisual } from '../../../../packages/game-lib/experiments/agent-field';
 import { AgentMotionBehavior, type Processor } from '../../../../packages/game-lib/experiments/gpu-behavior-compute';
 import wasmUrl from '../../../../packages/game-lib/experiments/zylem_gpu_behavior_experiment.wasm?url';
-import { demoAsset } from '../../assets/manifest';
 import type { ShowcaseDemo } from '../../demo-types';
 import './controls.css';
+import shipTextureUrl from './zylem-ship.png';
 
 const counts = [1, 100, 1_000, 10_000, 100_000];
 const countOptions = counts.map(n => ({ value: String(n), label: n.toLocaleString() }));
@@ -26,7 +26,7 @@ export default function createDemo(): ShowcaseDemo {
 	const shipsFirst = new URLSearchParams(window.location.search).get('view') === 'ships';
 	const shipEntity = createSprite({
 		name: 'Ship sprite batch',
-		images: [{ name: 'ship', file: demoAsset('general/zylem-ship.png') }],
+		images: [{ name: 'ship', file: shipTextureUrl }],
 		collision: { static: true, sensor: true },
 	});
 	const motion = shipEntity.use(AgentMotionBehavior);
