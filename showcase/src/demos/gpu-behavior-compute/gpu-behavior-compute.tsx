@@ -165,8 +165,7 @@ export default function createDemo(): ShowcaseDemo {
 					{(['GPU', 'CPU'] as const).map(option => (
 						<Button
 							size="sm"
-							aria-pressed={ready() && mode() === option}
-							variant={ready() && mode() === option ? 'primary' : 'default'}
+							on={ready() && mode() === option}
 							disabled={!ready() || (option === 'GPU' && !gpuAvailable())}
 							onClick={() => selectMode(option)}
 						>
@@ -178,8 +177,7 @@ export default function createDemo(): ShowcaseDemo {
 					{(['markers', 'ships'] as const).map(option => (
 						<Button
 							size="sm"
-							aria-pressed={visual() === option}
-							variant={visual() === option ? 'primary' : 'default'}
+							on={visual() === option}
 							disabled={!ready()}
 							onClick={() => selectVisual(option)}
 						>
