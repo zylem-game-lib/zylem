@@ -125,4 +125,5 @@ The bundle test executes the shipped worker using browser globals, imports the e
 
 - [LevelDocument](/docs/api/core/interfaces/LevelDocument) → `navigation`
 - [createStage](/docs/api/core/functions/createStage) → `playLevel`, `closeLevel`, `navigation`
-- `@zylem/game-lib/navigation` (`NavigationSession`, `NavigationMesh`, `bakeNavigationData`, `createLevelNavigation`) is not in the generated API reference yet.
+- [NavigationSession](/docs/api/navigation/classes/NavigationSession) and [NavigationMesh](/docs/api/navigation/classes/NavigationMesh) — stage navigation and path queries.
+- [createLevelNavigation](/docs/api/navigation/functions/createLevelNavigation) and [bakeNavigationData](/docs/api/navigation/functions/bakeNavigationData) — author and bake navigation data.
