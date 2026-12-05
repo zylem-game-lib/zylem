@@ -1,6 +1,7 @@
 import { themes as prismThemes } from 'prism-react-renderer';
 import type { Config } from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
+import { sidebarItemsGenerator } from './api-sidebar';
 
 const config: Config = {
 	title: 'Zylem',
@@ -29,6 +30,7 @@ const config: Config = {
 			{
 				docs: {
 					sidebarPath: './sidebars.ts',
+					sidebarItemsGenerator,
 					editUrl: 'https://github.com/zylem-game-lib/zylem/tree/main/website/',
 				},
 				blog: false,
@@ -74,7 +76,6 @@ const config: Config = {
 				{ type: 'docSidebar', sidebarId: 'guide', position: 'left', label: 'Guide' },
 				{ type: 'docSidebar', sidebarId: 'api', position: 'left', label: 'API' },
 				{ type: 'docSidebar', sidebarId: 'architecture', position: 'left', label: 'Architecture' },
-				{ to: '/machine', position: 'left', label: 'Machines' },
 				{
 					href: 'https://zylem.onrender.com',
 					label: 'Demos',

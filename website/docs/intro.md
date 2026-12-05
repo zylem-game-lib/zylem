@@ -42,6 +42,6 @@ Live demos are hosted at [zylem.onrender.com](https://zylem.onrender.com). The p
 
 ## API reference
 
-- [API index](/docs/api) — generated TypeDoc reference for all public modules.
+- [API reference](/docs/api) — browse Game, Stage, Entity, and Configuration.
 - [createGame](/docs/api/core/functions/createGame) — construct a game instance.
 - [Game.start](/docs/api/core/classes/Game#start) — load assets and begin the loop.

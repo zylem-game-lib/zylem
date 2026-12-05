@@ -24,7 +24,6 @@ _docs
 website/build
 website/.docusaurus
 website/docs/api
-website/static/anatomy/*-machine/
 stats.html
 target
 
