@@ -19,7 +19,7 @@ const cards = [
 	{
 		title: 'API reference',
 		to: '/docs/api',
-		body: 'Generated from the public @zylem/game-lib/* entry points.',
+		body: 'Browse Game, Stage, Entity, and Configuration APIs for building games.',
 	},
 	{
 		title: 'Architecture',
