@@ -29,7 +29,7 @@ export type SectionName = (typeof SECTION_ORDER)[number];
 /** Sidebar order. An exhibit that is not listed here is not shown. */
 const DEMOS_BY_SECTION: Record<SectionName, readonly string[]> = {
 	Featured: ['zylem-planet-demo'],
-	Stages: ['stage-test'],
+	Stages: ['stage-test', 'tiled-platformer'],
 	Entities: ['entity-test'],
 	Camera: ['camera-test', '2d-camera', 'first-person', 'second-person', 'third-person', 'isometric', 'top-down', 'waypoint-zones'],
 	Navigation: ['navigation-mesh'],

@@ -108,3 +108,4 @@ export {
 
 export * from './navigation';
 export * from './level/terrain';
+export type * from './level/tilemap';

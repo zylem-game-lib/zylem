@@ -26,7 +26,7 @@ import {
 	type LevelSyncPayload,
 	type SceneOperationPayload,
 } from '@zylem/bridge';
-import { StageBodyKind, type EntityHandle, type StageColliderShape } from '@zylem/behaviors/core';
+import { StageBodyKind, type EntityHandle, type SimulationColliderDefinition } from '@zylem/behaviors/core';
 import { EDITOR_CAMERAS, editorCamerasAreAttached } from '../camera/editor-camera-session';
 import { ZylemStage } from './zylem-stage';
 import {
@@ -49,6 +49,8 @@ import { registerEntityFocusContext } from '../debug/entity-focus';
 import { resolveSelectionBounds } from '../debug/selection-bounds';
 import { publishGameNotice, publishSceneOperation } from '../bridge/game-bridge';
 import { LevelSession, type LevelSessionHost } from '../level/level-session';
+import { createLevelActor } from '../level/catalog-placement';
+import { getGlobals } from '../game/game-state';
 import { createZone } from '../entities/zone';
 import { ConstructionGrid } from '../debug/construction-grid';
 import { getEntityType } from '../entities/entity-registry';
@@ -229,9 +231,13 @@ export class StageDebugDelegate {
 		return this.levelSession.terrainAt(position);
 	}
 
-	private spawnLevelBody(shapes: StageColliderShape[]) {
+	whenLevelReady(): Promise<void> {
+		return this.levelSession.whenReady();
+	}
+
+	private spawnLevelBody(colliders: SimulationColliderDefinition[]) {
 		const simulation = this.stage.world?.simulation;
-		if (!simulation || !shapes.length) return null;
+		if (!simulation || !colliders.length) return null;
 		return simulation.spawn({
 			body: {
 				kind: StageBodyKind.Static,
@@ -240,8 +246,18 @@ export class StageDebugDelegate {
 				canSleep: true,
 				ccdEnabled: false,
 			},
-			colliders: shapes.map((shape) => ({ shape, friction: 0.5, restitution: 0, sensor: false })),
+			colliders,
 		});
+	}
+
+	private async spawnLevelEntity(node: BaseNode): Promise<string> {
+		try {
+			await this.stage.spawnEntity(node);
+			return node.uuid;
+		} catch (error) {
+			this.stage.entityDelegate.destroyLevelEntity(node.uuid, node);
+			throw error;
+		}
 	}
 
 	private levelSessionHost(): LevelSessionHost {
@@ -272,23 +288,30 @@ export class StageDebugDelegate {
 				if (!hit) return null;
 				return { distance: hit.distance, normal: hit.normal };
 			},
-			spawnZone: async (zone: { name: string; position: { x: number; y: number; z: number }; size: { x: number; y: number; z: number } }) => {
-				const node = createZone({
-					name: zone.name,
-					position: zone.position,
-					size: zone.size,
-					editorOwned: true,
-				});
-				await this.stage.spawnEntity(node);
-				return node.uuid ?? null;
+			spawnCatalog: async (entry, current) => {
+				const node = await createLevelActor(entry);
+				if (!current()) {
+					node.nodeDestroy({ me: node, globals: getGlobals() });
+					return null;
+				}
+				return this.spawnLevelEntity(node);
 			},
-			detach: (uuid: string) => {
-				this.stage.entityDelegate.detachEntity(uuid);
+			spawnZone: zone => this.spawnLevelEntity(createZone({ ...zone, editorOwned: true })),
+			detach: uuid => this.stage.entityDelegate.destroyLevelEntity(uuid),
+			spawnTileBody: colliders => {
+				const adapter = this.stage.world?.simulation.adapter;
+				if (colliders.some(({ shape }) => shape.type === 'box' && 'oneWay' in shape && shape.oneWay)
+					&& !(adapter && 'supportsOneWayPlatforms' in adapter && adapter.supportsOneWayPlatforms)) {
+					throw new Error('Jump-through ledges require one-way platform support in @zylem/behaviors and @zylem/runtime.');
+				}
+				return this.spawnLevelBody(colliders);
 			},
-			spawnHulls: (hulls) =>
-				this.spawnLevelBody(hulls.map((vertices) => ({ type: 'convexHull', vertices }))),
-			spawnTerrain: (vertices, indices) =>
-				this.spawnLevelBody([{ type: 'trimesh', vertices, indices }]),
+			playbackFailed: error => {
+				this.stage.navigation.clear();
+				publishGameNotice('error', String(error));
+			},
+			spawnHulls: hulls => this.spawnLevelBody(hulls.map(vertices => ({ shape: { type: 'convexHull', vertices } }))),
+			spawnTerrain: (vertices, indices) => this.spawnLevelBody([{ shape: { type: 'trimesh', vertices, indices } }]),
 			despawnBody: (handle: unknown) => {
 				if (!handle) return;
 				try {

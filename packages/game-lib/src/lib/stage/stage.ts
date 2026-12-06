@@ -8,6 +8,7 @@
  * and event helpers) that survives stage reloads, while `ZylemStage` owns the
  * disposable per-load runtime. `createStage(...)` is the entry point.
  */
+import { LevelReadiness } from '../level/level-readiness';
 import { BaseNode } from '../core/base-node';
 import { DestroyFunction, SetupContext, SetupFunction, UpdateFunction } from '../core/base-node-life-cycle';
 import { LoadingEvent, StageOptionItem, StageOptions, ZylemStage, ZylemStageConfig } from './zylem-stage';
@@ -57,6 +58,7 @@ export class Stage {
 
 	/** The level every load plays, until {@link closeLevel}. */
 	private levelDocument: LevelDocument | null = null;
+	declare private beforeLoadReady?: LevelReadiness;
 
 	/** Placement armed before the runtime stage exists, applied on load. */
 	private pendingPlacement: ArmPlacementOptions | null = null;
@@ -95,6 +97,7 @@ export class Stage {
 		// A second load drops the previous runtime. Its pointer listeners have
 		// to come off too, or the abandoned stage stays in the membership set.
 		this.wrappedStage?.pointerDelegate.dispose();
+		this.wrappedStage?.closeLevel();
 		stageState.entities = [];
 		// Combine original options with pending entities, then clear pending
 		const loadOptions = [...this.options, ...this._pendingEntities] as StageOptions;
@@ -117,7 +120,16 @@ export class Stage {
 		this.pendingLoadingCallbacks = [];
 
 		const zylemCamera = camera instanceof CameraWrapper ? camera.cameraRef : camera;
-		await this.wrappedStage!.load(id, zylemCamera, rendererManager);
+		const runtime = this.wrappedStage;
+		this.beforeLoadReady?.resolve(runtime.whenLevelReady());
+		this.beforeLoadReady = undefined;
+		try {
+			await runtime.load(id, zylemCamera, rendererManager);
+		} catch (error) {
+			runtime.closeLevel(error);
+			throw error;
+		}
+		if (runtime !== this.wrappedStage) return;
 
 		// Coalesce entity-list writes: per-add `[...entities, next]` through the
 		// valtio proxy is O(n²) and dominates load for large stages. Buffer
@@ -280,11 +292,10 @@ export class Stage {
 	/**
 	 * Play a level document on this stage.
 	 *
-	 * Its solids become one merged mesh and one static body of convex hulls per
-	 * sector, its trigger zones spawn, and {@link navigation} is synced to the
-	 * document, ready to bake or to load a saved bake. The document is kept and
-	 * played again on every load, so it survives a stage reset. Called before
-	 * the stage loads, the level is in place by the time `onSetup` runs.
+	 * The stage installs tile layers, solid collision, zones and catalog entities,
+	 * and syncs {@link navigation} to the document. The level is ready before
+	 * `onSetup` and plays again on each load. For a live replacement, await
+	 * {@link whenLevelReady} to use the new level's entities and images.
 	 *
 	 * @example
 	 * stage.playLevel(level);
@@ -293,9 +304,18 @@ export class Stage {
 	 * });
 	 */
 	playLevel(document: LevelDocument): this {
+		this.beforeLoadReady?.cancel();
+		this.beforeLoadReady = undefined;
 		this.levelDocument = document;
 		this.wrappedStage?.playLevel(document);
 		return this;
+	}
+
+	/** Wait for the current level's tile images, actors, and sensors. Start the game to load a queued stage. */
+	whenLevelReady(): Promise<void> {
+		if (this.wrappedStage) return this.wrappedStage.whenLevelReady();
+		if (!this.levelDocument) return Promise.resolve();
+		return (this.beforeLoadReady ??= new LevelReadiness()).promise;
 	}
 
 	/** Terrain directly below a player or NPC in world space. An unmarked cell has a null tag.
@@ -306,6 +326,8 @@ export class Stage {
 
 	/** Remove the played level, its collision, and its navigation data. Stage entities stay. */
 	closeLevel(): this {
+		this.beforeLoadReady?.cancel();
+		this.beforeLoadReady = undefined;
 		this.levelDocument = null;
 		this.wrappedStage?.closeLevel();
 		return this;
@@ -434,6 +456,8 @@ export class Stage {
 	 * Clean up stage resources including event subscriptions.
 	 */
 	dispose(): void {
+		this.beforeLoadReady?.cancel();
+		this.beforeLoadReady = undefined;
 		this.eventDelegate.dispose();
 	}
 }

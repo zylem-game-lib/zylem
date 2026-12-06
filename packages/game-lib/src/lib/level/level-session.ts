@@ -6,9 +6,9 @@
  * brush faces for one merged mesh and one static body of convex hulls per
  * sector. A preview synced with its tools off keeps those bodies and the
  * trigger zones under the brush faces, so a game running outside the level
- * modes still stands on the level. Nothing it creates is a normal stage
- * entity except the trigger zones, and those are marked editor-owned so they
- * are not published back.
+ * modes still stands on the level. Tile maps share this lifecycle. The
+ * session owns their meshes and static bodies as well as the zones and
+ * catalog entities it spawns on the stage.
  */
 
 import {
@@ -108,9 +108,14 @@ import {
 	terrainWorldGeometry,
 	type TerrainView,
 } from './terrain-geometry';
+import type { SimulationColliderDefinition } from '@zylem/behaviors/core';
+import type { EntityPlacement } from '@zylem/bridge';
+import { EMPTY_LEVEL_READY, LevelReadiness } from './level-readiness';
+import { buildTilemapVisual, tilemapCollision } from './tilemap-play';
 import { TerrainStroke } from './terrain-stroke';
 
 export interface LevelZoneSpawn {
+	rotation?: BrushVec3;
 	name: string;
 	position: BrushVec3;
 	size: BrushVec3;
@@ -127,6 +132,9 @@ export interface LevelSessionHost {
 	viewport(): { width: number; height: number } | null;
 	/** Physics hit under the pointer, for doodad and entity placement. */
 	physicsHit(ray: GizmoRay): PlacementHit | null;
+	spawnCatalog?(placement: EntityPlacement, current: () => boolean): Promise<string | null>;
+	spawnTileBody?(colliders: SimulationColliderDefinition[]): unknown | null;
+	playbackFailed?(error: unknown): void;
 	spawnZone(zone: LevelZoneSpawn): Promise<string | null>;
 	detach(uuid: string): void;
 	/** One static body, one convex hull per buffer. Null when physics is unavailable. */
@@ -152,14 +160,11 @@ const CLIP_TINTS = ['#5aa9ff', '#ff9a5a'] as const;
 const DRAG_PIXELS = 4;
 
 let activeDocument: LevelDocument | null = null;
+let activeSession: LevelSession | null = null;
 
 /** The document currently previewed or playing, for hosts that spawn from markers. */
 export function getActiveLevelDocument(): LevelDocument | null {
 	return activeDocument;
-}
-
-function setActiveDocument(document: LevelDocument | null): void {
-	activeDocument = document;
 }
 
 interface SolidView {
@@ -302,7 +307,13 @@ export class LevelSession {
 	private hoverKey: string | null = null;
 	/** One static body per sector while playing. */
 	private bodyHandles: unknown[] = [];
-	private zoneIds: string[] = [];
+	private ownedEntityIds: string[] = [];
+	private request?: LevelReadiness;
+	private tileVisual?: Awaited<ReturnType<typeof buildTilemapVisual>>;
+
+	whenReady(): Promise<void> {
+		return this.request?.promise ?? EMPTY_LEVEL_READY;
+	}
 
 	constructor(private host: LevelSessionHost) {
 		this.root.name = 'level-preview';
@@ -422,7 +433,8 @@ export class LevelSession {
 		const previousMode = this.elementMode();
 		this.mode = 'edit';
 		this.payload = payload;
-		setActiveDocument(payload.document);
+		activeDocument = payload.document;
+		activeSession = this;
 		this.textures.setLibrary(payload.document.textures);
 		const dragging = this.held?.kind === 'drag' || this.held?.kind === 'gizmo';
 		if (dragging && this.elementMode() !== previousMode) this.cancelHeld();
@@ -441,16 +453,22 @@ export class LevelSession {
 			activeLayer: this.payload?.activeLayer ?? 'solid',
 			placement: null,
 		};
-		setActiveDocument(document);
+		activeDocument = document;
+		activeSession = this;
 		this.textures.setLibrary(document.textures);
 		this.rebuild();
 	}
 
 	close(): void {
+		this.request?.cancel();
+		this.request = undefined;
 		this.generation += 1;
 		this.cancelGesture();
 		this.payload = null;
-		setActiveDocument(null);
+		if (activeSession === this) {
+			activeDocument = null;
+			activeSession = null;
+		}
 		this.teardownOwned();
 		this.clearTools();
 		this.textures.dispose();
@@ -1175,7 +1193,20 @@ export class LevelSession {
 	}
 
 	private rebuild(): void {
+		this.request?.cancel();
+		const request = this.request = new LevelReadiness();
 		const generation = ++this.generation;
+		void this.mount(generation).then(() => request.resolve(), error => {
+			if (generation !== this.generation) return;
+			request.reject(error);
+			this.close();
+			// Keep the failed request observable until the next play or explicit close.
+			this.request = request;
+			this.host.playbackFailed?.(error);
+		});
+	}
+
+	private async mount(generation: number): Promise<void> {
 		this.teardownOwned();
 		const payload = this.payload;
 		if (!payload || !this.ensureRoot()) return;
@@ -1186,7 +1217,23 @@ export class LevelSession {
 		// With the tools off the level is scenery to a running game, so it
 		// keeps the collision and triggers it plays with. Only the tools'
 		// own preview goes without them.
-		if (this.mode !== 'play' && this.toolsEnabled) return;
+		const map = payload.document.tilemap;
+		const active = this.mode === 'play' || !this.toolsEnabled;
+		if (active && map && this.host.spawnTileBody) {
+			for (const colliders of tilemapCollision(map)) {
+				const body = this.host.spawnTileBody(colliders);
+				if (body == null) throw new Error(map.source + ': could not create tile collision body');
+				this.bodyHandles.push(body);
+			}
+		}
+		const mountTiles = async () => {
+			if (!map) return;
+			const visual = await buildTilemapVisual(map);
+			if (this.generation !== generation) { visual.dispose(); return; }
+			this.tileVisual = visual;
+			this.root.add(visual.root);
+		};
+		if (!active) { await mountTiles(); return; }
 
 		this.spawnSectors(payload.document, this.mode === 'play');
 		for (const plane of payload.document.terrain ?? []) {
@@ -1198,9 +1245,7 @@ export class LevelSession {
 			geometry.dispose();
 			if (body !== null) this.bodyHandles.push(body);
 		}
-		void this.spawnZones(payload.document, generation).catch((error: unknown) => {
-			console.error('Level triggers failed to spawn', error);
-		});
+		await Promise.all([mountTiles(), this.spawnPlacements(payload.document, generation)]);
 	}
 
 	/** Redraw the tool overlays over a fresh document. A drag's preview survives; a finished one is done. */
@@ -1310,8 +1355,9 @@ export class LevelSession {
 			}
 		}
 
-		if (!hidden.has('entity')) {
+		if (!hidden.has('entity') && (editing || !payload.document.tilemap)) {
 			for (const entity of payload.document.entities) {
+				if (!editing && entity.catalog) continue;
 				const marker = entity.typeId === 'zone'
 					? this.triggerOutline(entity.props)
 					: new Mesh(
@@ -1334,20 +1380,31 @@ export class LevelSession {
 		);
 	}
 
-	private async spawnZones(document: LevelDocument, generation: number): Promise<void> {
+	private async spawnPlacements(document: LevelDocument, generation: number): Promise<void> {
+		const current = () => generation === this.generation;
 		for (const entity of document.entities) {
-			if (entity.typeId !== 'zone') continue;
-			if (generation !== this.generation) return;
-			const uuid = await this.host.spawnZone({
-				name: entity.name,
-				position: entity.pose.position ?? { x: 0, y: 0, z: 0 },
-				size: sizeOf(entity.props, { x: 2, y: 2, z: 2 }),
-			});
-			if (generation !== this.generation) {
+			if (!current()) return;
+			let uuid: string | null;
+			try {
+				if (entity.typeId === 'catalog') {
+					if (!this.host.spawnCatalog) throw new Error('Catalog spawning unavailable');
+					uuid = await this.host.spawnCatalog(entity, current);
+				} else if (entity.typeId === 'zone') {
+					uuid = await this.host.spawnZone({
+						name: entity.name,
+						position: entity.pose.position ?? { x: 0, y: 0, z: 0 },
+						...(entity.pose.rotation && { rotation: entity.pose.rotation }),
+						size: sizeOf(entity.props, { x: 2, y: 2, z: 2 }),
+					});
+				} else continue;
+			} catch (cause) {
+				throw new Error(`${document.tilemap?.source ?? 'Level'} object ${entity.id} (${entity.name}): ${cause}`, { cause });
+			}
+			if (!current()) {
 				if (uuid) this.host.detach(uuid);
 				return;
 			}
-			if (uuid) this.zoneIds.push(uuid);
+			if (uuid) this.ownedEntityIds.push(uuid);
 		}
 	}
 
@@ -1433,8 +1490,10 @@ export class LevelSession {
 	}
 
 	private teardownOwned(): void {
-		for (const uuid of this.zoneIds) this.host.detach(uuid);
-		this.zoneIds = [];
+		this.tileVisual?.dispose();
+		this.tileVisual = undefined;
+		for (const uuid of this.ownedEntityIds) this.host.detach(uuid);
+		this.ownedEntityIds = [];
 		for (const handle of this.bodyHandles) this.host.despawnBody(handle);
 		this.bodyHandles = [];
 		this.solids.clear();

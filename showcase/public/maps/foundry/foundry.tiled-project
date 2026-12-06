@@ -1,0 +1,67 @@
+{
+  "folders": [
+    "."
+  ],
+  "propertyTypes": [
+    {
+      "id": 1,
+      "name": "Spawn",
+      "type": "class",
+      "color": "#ffa8c9ad",
+      "drawFill": true,
+      "useAs": [
+        "object",
+        "tile"
+      ],
+      "members": [
+        {
+          "name": "spawnKind",
+          "type": "string",
+          "value": "player"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Zone",
+      "type": "class",
+      "color": "#ffa8c9ad",
+      "drawFill": true,
+      "useAs": [
+        "object",
+        "tile"
+      ],
+      "members": []
+    },
+    {
+      "id": 3,
+      "name": "Solid",
+      "type": "class",
+      "color": "#ffa8c9ad",
+      "drawFill": true,
+      "useAs": [
+        "object",
+        "tile"
+      ],
+      "members": []
+    },
+    {
+      "id": 4,
+      "name": "Entity",
+      "type": "class",
+      "color": "#ffa8c9ad",
+      "drawFill": true,
+      "useAs": [
+        "object",
+        "tile"
+      ],
+      "members": [
+        {
+          "name": "entityType",
+          "type": "string",
+          "value": ""
+        }
+      ]
+    }
+  ]
+}

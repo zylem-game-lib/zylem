@@ -372,13 +372,13 @@ export class StageEntityDelegate implements BehaviorHost {
 	 *
 	 * @returns true when the entity was found and detached.
 	 */
-	detachEntity(uuid: string): boolean {
+	detachEntity(uuid: string, recoverable = true, pending?: BaseNode): boolean {
 		if (!this.scene || !this.world) return false;
 
 		// @ts-ignore - collisionMap is public Map<string, GameEntity<any>>
 		const mapEntity = this.world.collisionMap.get(uuid) as any | undefined;
 		const entityFromChildren = this.childrenMap.get(uuid);
-		const entity: any = mapEntity ?? entityFromChildren ?? this.debugMap.get(uuid);
+		const entity: any = mapEntity ?? entityFromChildren ?? this.debugMap.get(uuid) ?? pending;
 		if (!entity) return false;
 
 		// Captured before the body is despawned; the body definition still
@@ -404,12 +404,14 @@ export class StageEntityDelegate implements BehaviorHost {
 		this.debugMap.delete(uuid);
 		emitPointerMembership(entity, false);
 
-		this.detachedMap.set(uuid, {
-			entity,
-			position: pose?.position ?? null,
-			rotation: pose?.rotation ?? null,
-		});
-		this.evictOldestDetached();
+		if (recoverable) {
+			this.detachedMap.set(uuid, {
+				entity,
+				position: pose?.position ?? null,
+				rotation: pose?.rotation ?? null,
+			});
+			this.evictOldestDetached();
+		}
 
 		zylemEventBus.emit('entity:destroyed', { entityId: uuid });
 		return true;
@@ -461,6 +463,21 @@ export class StageEntityDelegate implements BehaviorHost {
 		this.addEntityToStage(entity);
 		this.entityModelDelegate.observe(entity);
 		return true;
+	}
+
+	/** Permanently remove a level-owned placement, including nodes spawned as its children. */
+	destroyLevelEntity(uuid: string, pending?: BaseNode): void {
+		const detached = this.detachedMap.get(uuid);
+		const node = this.childrenMap.get(uuid) ?? detached?.entity ?? pending;
+		if (!node) return;
+		for (const child of node.getChildren()) {
+			if (child instanceof BaseNode) this.destroyLevelEntity(child.uuid, child);
+		}
+		if (detached) this.detachedMap.delete(uuid);
+		else this.detachEntity(uuid, false, pending);
+		this.releaseBehaviorHost(node);
+		node.nodeDestroy({ me: node, globals: getGlobals() });
+		clearVariables(node);
 	}
 
 	/** Whether a uuid is currently recoverable via {@link restoreEntity}. */

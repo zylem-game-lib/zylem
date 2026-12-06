@@ -39,6 +39,8 @@ export type {
 /** @public */
 export { createStage } from '../lib/stage/stage';
 /** @public */
+export { loadTiledLevel, type TiledLevelOptions } from '../lib/level/tiled-level';
+/** @public */
 export { streamLevel } from '../lib/level/stream-level';
 /** @public */
 export { streamLevelOnStage } from '../lib/level/stream-level-stage';

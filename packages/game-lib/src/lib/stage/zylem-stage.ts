@@ -10,6 +10,7 @@
  * `Stage` wraps and recreates one of these on each load.
  */
 
+import { EMPTY_LEVEL_READY, LevelReadiness } from '../level/level-readiness';
 import type { StageBackground } from '../graphics/space/background-config';
 import type { AmbientOcclusionOptions } from '../graphics/ambient-occlusion/config';
 import { NavigationSession } from '../navigation/navigation-session';
@@ -98,7 +99,7 @@ type PostPhysicsBehaviorSystem = {
 };
 
 export type StageOptionItem = Partial<ZylemStageConfig> | CameraWrapper | StageEntityInput;
-export type StageOptions = [] | [Partial<ZylemStageConfig>, ...StageOptionItem[]];
+export type StageOptions = StageOptionItem[];
 
 export type StageState = ZylemStageConfig & { entities: GameEntityInterface[] };
 
@@ -127,6 +128,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 	debugDelegate: StageDebugDelegate | null = null;
 	/** A level passed to {@link playLevel} before `_setup` created the delegate that plays it. */
 	private pendingLevel: LevelDocument | null = null;
+	declare private pendingLevelReady?: LevelReadiness;
 	/** Play-mode hover, drop, and click-to-place. Suspended while the editor tools are live. */
 	readonly pointerDelegate: StagePointerDelegate;
 
@@ -311,6 +313,18 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		await this.entityDelegate.runEntityLoadGenerator();
 
 		this.entityDelegate.isLoaded = true;
+		if (this.pendingLevel) {
+			this.mountPendingLevel();
+			// A replacement requested during loading becomes the level seen by setup.
+			let observed: Promise<void>;
+			do {
+				observed = this.whenLevelReady();
+				try { await observed; }
+				catch (error) {
+					if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
+				}
+			} while (this.debugDelegate && observed !== this.debugDelegate.whenLevelReady());
+		}
 		this.loadingDelegate.emitComplete();
 	}
 
@@ -334,24 +348,33 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		}
 		// Debug delegate is self-managing — it subscribes to debugState internally
 		// and activates/deactivates visuals and camera debug automatically.
-		this.debugDelegate = new StageDebugDelegate(this);
 		this.hasSetup = true;
-		// Before the `setup` callbacks, so they find the level's collision and a
-		// synced navigation session.
+		this.mountPendingLevel();
+	}
+
+	private mountPendingLevel(): void {
+		this.debugDelegate ??= new StageDebugDelegate(this);
 		const level = this.pendingLevel;
 		this.pendingLevel = null;
 		if (level) this.debugDelegate.playLevel(level);
+		this.pendingLevelReady?.resolve(this.debugDelegate.whenLevelReady());
+		this.pendingLevelReady = undefined;
+	}
+
+	whenLevelReady(): Promise<void> {
+		if (this.pendingLevelReady) return this.pendingLevelReady.promise;
+		if (this.debugDelegate) return this.debugDelegate.whenLevelReady();
+		if (!this.pendingLevel) return EMPTY_LEVEL_READY;
+		return (this.pendingLevelReady = new LevelReadiness()).promise;
 	}
 
 	/**
-	 * Play a level document on this stage: one merged mesh and one static body
-	 * of convex hulls per sector, its trigger zones, and `navigation` synced to
-	 * the document. Playing another document replaces the current one.
-	 *
-	 * A call before the stage is set up is held and applied during setup, ahead
-	 * of the `onSetup` callbacks.
+	 * Install or replace the level's geometry, collision, zones, and catalog actors.
+	 * A request made before load is mounted once the scene and world exist.
 	 */
 	playLevel(document: LevelDocument): void {
+		this.pendingLevelReady?.cancel();
+		this.pendingLevelReady = undefined;
 		if (!this.debugDelegate) {
 			this.pendingLevel = document;
 			return;
@@ -365,7 +388,13 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 	}
 
 	/** Remove the played level, its collision, and its navigation data. Stage entities stay. */
-	closeLevel(): void {
+	closeLevel(loadError?: unknown): void {
+		if (loadError !== undefined) {
+			(this.pendingLevelReady ??= new LevelReadiness()).reject(loadError);
+		} else {
+			this.pendingLevelReady?.cancel();
+			this.pendingLevelReady = undefined;
+		}
 		this.pendingLevel = null;
 		this.debugDelegate?.closeLevel();
 	}
@@ -483,6 +512,11 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		// Drop the cursor preview and its listeners before entities go away, so
 		// a hover callback doesn't run against a stage that's already tearing down.
 		this.pointerDelegate.dispose();
+		this.pendingLevelReady?.cancel();
+		this.pendingLevelReady = undefined;
+		this.pendingLevel = null;
+		this.debugDelegate?.dispose();
+		this.debugDelegate = null;
 		this.navigation.dispose();
 
 		// Delegate handles entity + behavior system cleanup
@@ -490,10 +524,6 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 
 		this.world?.destroy();
 		this.scene?.destroy();
-
-		// Debug delegate handles its own unsubscription and cleanup
-		this.debugDelegate?.dispose();
-		this.debugDelegate = null;
 
 		this.entityModelDelegate.dispose();
 

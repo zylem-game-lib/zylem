@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boxBrush, createTerrainPlane, type LevelDocument } from '@zylem/bridge';
 
 import { createStage } from '../../../src/lib/stage/stage';
+import { createCamera } from '../../../src/lib/camera/camera';
 import { ZylemStage } from '../../../src/lib/stage/zylem-stage';
 
 const LEVEL: LevelDocument = {
@@ -135,6 +136,42 @@ describe('Stage.playLevel', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('keeps a leading camera when a level is supplied', async () => {
+		vi.spyOn(ZylemStage.prototype, 'load').mockResolvedValue(undefined);
+		const camera = createCamera({});
+		const stage = createStage(camera).playLevel(LEVEL);
+		await stage.load('camera');
+		expect(stage.wrappedStage?.camera).toBe(camera);
+	});
+
+	it('exposes a failed initial load to both early and late readiness subscribers', async () => {
+		const error = new Error('Could not create world');
+		vi.spyOn(ZylemStage.prototype, 'load').mockRejectedValue(error);
+		const stage = createStage().playLevel(LEVEL);
+		const early = stage.whenLevelReady();
+		await expect(stage.load('failure')).rejects.toBe(error);
+		await expect(early).rejects.toBe(error);
+		await expect(stage.whenLevelReady()).rejects.toBe(error);
+		stage.closeLevel();
+		await stage.whenLevelReady();
+	});
+
+	it('rejects the original pre-load waiter if a level is replaced during load', async () => {
+		let finish!: () => void;
+		vi.spyOn(ZylemStage.prototype, 'load').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+		const stage = createStage().playLevel(LEVEL);
+		const original = stage.whenLevelReady();
+		const loading = stage.load('pending');
+		stage.playLevel({ ...LEVEL, solids: [] });
+		await expect(original).rejects.toMatchObject({ name: 'AbortError' });
+		const replacement = stage.whenLevelReady();
+		stage.closeLevel();
+		await expect(replacement).rejects.toMatchObject({ name: 'AbortError' });
+		await stage.whenLevelReady();
+		finish();
+		await loading;
+	});
+
 	it('plays the level again on every load, until it is closed', async () => {
 		vi.spyOn(ZylemStage.prototype, 'load').mockResolvedValue(undefined);
 		const play = vi.spyOn(ZylemStage.prototype, 'playLevel').mockImplementation(() => {});
@@ -149,7 +186,9 @@ describe('Stage.playLevel', () => {
 		expect(play.mock.calls).toEqual([[LEVEL], [LEVEL]]);
 
 		expect(stage.closeLevel()).toBe(stage);
-		expect(close).toHaveBeenCalledTimes(1);
+		// Reload releases the first runtime. Explicit close releases the second.
+		expect(close).toHaveBeenCalledTimes(2);
+		expect(close.mock.contexts[0]).not.toBe(close.mock.contexts[1]);
 
 		await stage.load('third');
 		expect(play).toHaveBeenCalledTimes(2);

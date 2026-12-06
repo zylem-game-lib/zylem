@@ -9,6 +9,7 @@
  */
 import { proxy } from 'valtio/vanilla';
 import { Vector3 } from 'three';
+import { isConfigObject } from '../core/utility/options-parser';
 import type { StageOptions, ZylemStageConfig } from './zylem-stage';
 import { ZylemBlueColor } from '../core/utility/vector';
 
@@ -34,12 +35,9 @@ const stageDefaultsState = proxy<Partial<ZylemStageConfig>>({
 
 export function getStageOptions(options: StageOptions): StageOptions {
 	const defaults = getStageDefaultConfig();
-	let originalConfig = {};
-	if (typeof options[0] === 'object') {
-		originalConfig = options.shift() ?? {};
-	}
-	const combinedConfig = { ...defaults, ...originalConfig };
-	return [combinedConfig, ...options] as StageOptions;
+	const [first, ...rest] = options;
+	if (isConfigObject(first)) return [{ ...defaults, ...(first as Partial<ZylemStageConfig>) }, ...rest];
+	return [defaults, ...options];
 }
 
 /** Get a plain object copy of the current defaults. */

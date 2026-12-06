@@ -9,6 +9,7 @@ import type {
 import type { BrushPlane, BrushSurface } from './level/brush';
 import type { BrushElementKind } from './level/brush-edit';
 import type { TerrainBrush, TerrainBrushSettings, TerrainPlane } from './level/terrain';
+import type { LevelTilemap } from './level/tilemap';
 import type { BrushFootprint, BrushFrame, BrushShape } from './level/brush-shapes';
 
 /**
@@ -446,10 +447,16 @@ export type LevelSpawnKind = 'player' | 'enemy' | 'item';
 /**
  * A gameplay marker.
  *
- * `typeId` is `spawn` or `zone`. Spawn props carry `spawnKind`
- * ({@link LevelSpawnKind}) and `archetype`. Trigger props carry `size`.
+ * A `spawn` carries `spawnKind` ({@link LevelSpawnKind}) and `archetype`.
+ * A `zone` carries `size`. A `catalog` placement carries a factory ID,
+ * instance properties, and optional behavior overrides.
  */
 export interface EntityPlacement {
+	/** Explicit catalog instance. The typeId of this placement is `catalog`. */
+	catalog?: {
+		typeId: string;
+		behaviors?: Array<{ source: string; props: Record<string, unknown>; enabled?: boolean }>;
+	};
 	id: string;
 	typeId: string;
 	name: string;
@@ -463,6 +470,8 @@ export interface EntityPlacement {
  * `version` is 2 so a v1 catalog buffer is recognisable and left alone.
  */
 export interface LevelDocument {
+	/** Orthogonal XY tile layers and collision in map pixels. */
+	tilemap?: LevelTilemap;
 	/** Optional, backward-compatible navigation authoring and baked data. */
 	navigation?: LevelNavigation;
 	version: 2;
