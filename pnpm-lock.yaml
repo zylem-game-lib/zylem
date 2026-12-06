@@ -19,8 +19,8 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(three@0.187.0)
       '@zylem/behaviors':
-        specifier: ^0.9.4
-        version: 0.9.4(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.5
+        version: 0.9.5(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)
       esbuild:
         specifier: ^0.27.7
         version: 0.27.7
@@ -114,8 +114,8 @@ importers:
         specifier: ^0.1.74
         version: 0.1.74
       '@zylem/behaviors':
-        specifier: ^0.9.4
-        version: 0.9.4(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.5
+        version: 0.9.5(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)
       '@zylem/bridge':
         specifier: workspace:^
         version: link:../bridge
@@ -206,8 +206,8 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(three@0.187.0)
       '@zylem/behaviors':
-        specifier: ^0.9.4
-        version: 0.9.4(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.5
+        version: 0.9.5(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)
       '@zylem/game-lib':
         specifier: workspace:*
         version: link:../game-lib
@@ -3948,14 +3948,14 @@ packages:
   '@xtuc/long@4.2.2':
     resolution: {integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==}
 
-  '@zylem/behaviors@0.9.4':
-    resolution: {integrity: sha512-VdQsQ7rz/rP+FJsNmE5NxnbJfZlzrHquCK72p0CdNwl7DXXA29TNBFMFIG3HR8cgUKyJHNL1NTJzMAMUTvyncA==}
+  '@zylem/behaviors@0.9.5':
+    resolution: {integrity: sha512-CqrXFsGPgQ9Y/gW+8AQEgEW3ZQnyH23X/f0ByWCaPKYIRPt6Jp0j2A6d+jovPvlfB7hYcVyCp6l/KrlmredMWw==}
     engines: {node: '>=22.12.0', pnpm: '>=10.32.1'}
     peerDependencies:
       three: 0.187.0
 
-  '@zylem/runtime@0.9.0':
-    resolution: {integrity: sha512-TQyYesvs9GZFgZcly3nr8wbhDgaFhozOuLyZcJ3p7oZuGxQHDrLpHthW7Cm9VxGDEB/dqwWVesQsV8yewHm6Nw==}
+  '@zylem/runtime@0.9.1':
+    resolution: {integrity: sha512-f4h85vp/NiDVp/W25eSgSZcLvhwJn2brU5WkRcIHXPDyQabHbK5Oo/P29jcCcdAaxLTH8Fd63y1cz0MLSHYKjQ==}
     engines: {node: '>=20.10.0'}
 
   '@zylem/shaders@0.8.11':
@@ -12993,10 +12993,10 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@zylem/behaviors@0.9.4(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)':
+  '@zylem/behaviors@0.9.5(@types/react@19.3.0)(react@19.3.0)(three@0.187.0)':
     dependencies:
       '@dgreenheck/three-pinata': 2.0.1(three@0.187.0)
-      '@zylem/runtime': 0.9.0
+      '@zylem/runtime': 0.9.1
       comlink: 4.4.2
       three: 0.187.0
       typescript-fsm: 1.6.0
@@ -13005,7 +13005,7 @@ snapshots:
       - '@types/react'
       - react
 
-  '@zylem/runtime@0.9.0': {}
+  '@zylem/runtime@0.9.1': {}
 
   '@zylem/shaders@0.8.11(three@0.187.0)':
     dependencies:
