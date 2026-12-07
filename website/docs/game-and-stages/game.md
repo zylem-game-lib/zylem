@@ -85,7 +85,7 @@ Useful for embedding the canvas in a fixed-size panel or forcing a profile in te
 
 - Most methods require `start()` to have run; calling `nextStage` or `step` early logs a reference error.
 - `createGame` re-initializes globals from options on each `start()`; use `@zylem/game-lib/globals` for runtime updates.
-- `goToStage()` and `end()` exist on the type surface but are not implemented yet—use `nextStage`, `previousStage`, `reset`, or `loadStageFromId` instead.
+- Pass a registered stage or a zero-based index to `goToStage`. Use `loadStageFromId` for a saved blueprint.
 
 ## API reference
 
