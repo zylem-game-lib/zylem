@@ -658,6 +658,8 @@ export type GameToEditorMessages = {
 	'game:variable': GameVariablePayload;
 	'game:notice': GameNoticePayload;
 	'stage:snapshot': StageSnapshotPayload;
+	/** The document supplied by game code for this stage, independent of editor previews. */
+	'level:source': { stageId: string; document: LevelDocument | null };
 	'entity:upsert': EntitySummaryPayload[];
 	'entity:removed': { uuids: string[] };
 	'entity:thumbnail': EntityThumbnailPayload[];
