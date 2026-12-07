@@ -133,6 +133,7 @@ export interface LevelSessionHost {
 	/** Physics hit under the pointer, for doodad and entity placement. */
 	physicsHit(ray: GizmoRay): PlacementHit | null;
 	spawnCatalog?(placement: EntityPlacement, current: () => boolean): Promise<string | null>;
+	entityObject?(uuid: string): Object3D | null;
 	spawnTileBody?(colliders: SimulationColliderDefinition[]): unknown | null;
 	playbackFailed?(error: unknown): void;
 	spawnZone(zone: LevelZoneSpawn): Promise<string | null>;
@@ -173,6 +174,21 @@ interface SolidView {
 	mesh: Mesh;
 	/** Axis guides through a selected solid in object mode. */
 	guides: Object3D | null;
+}
+
+interface LivePlacement {
+	key: string;
+	ready: Promise<void>;
+	uuid?: string;
+	/** Original render layers while this actor is hidden by the level tools. */
+	hiddenLayers?: Map<Object3D, number>;
+}
+
+interface MountedTilemap {
+	key: string;
+	bodies: unknown[];
+	visual?: Awaited<ReturnType<typeof buildTilemapVisual>>;
+	ready: Promise<void>;
 }
 
 /** The press the pointer holds, from down to up. */
@@ -307,9 +323,10 @@ export class LevelSession {
 	private hoverKey: string | null = null;
 	/** One static body per sector while playing. */
 	private bodyHandles: unknown[] = [];
-	private ownedEntityIds: string[] = [];
+	private placements = new Map<string, LivePlacement>();
+	private hasStageLevel = false;
 	private request?: LevelReadiness;
-	private tileVisual?: Awaited<ReturnType<typeof buildTilemapVisual>>;
+	private tiles?: MountedTilemap;
 
 	whenReady(): Promise<void> {
 		return this.request?.promise ?? EMPTY_LEVEL_READY;
@@ -440,11 +457,16 @@ export class LevelSession {
 		if (dragging && this.elementMode() !== previousMode) this.cancelHeld();
 		// A draw or a clip belongs to the tools that were just turned off.
 		if (!this.toolsEnabled) this.cancelGesture();
-		this.rebuild();
+		this.rebuild(true);
 	}
 
-	play(document: LevelDocument): void {
+	play(document: LevelDocument, source: 'stage' | 'editor' = 'stage'): void {
 		this.cancelGesture();
+		if (source === 'stage') {
+			// An explicit stage replay starts a fresh run, including its collected entities.
+			this.clearPlacements();
+			this.hasStageLevel = true;
+		}
 		this.mode = 'play';
 		this.payload = {
 			document,
@@ -456,7 +478,7 @@ export class LevelSession {
 		activeDocument = document;
 		activeSession = this;
 		this.textures.setLibrary(document.textures);
-		this.rebuild();
+		this.rebuild(source === 'editor');
 	}
 
 	close(): void {
@@ -469,7 +491,10 @@ export class LevelSession {
 			activeDocument = null;
 			activeSession = null;
 		}
-		this.teardownOwned();
+		this.hasStageLevel = false;
+		this.clearPlacements();
+		this.clearTiles();
+		this.clearBuiltGeometry();
 		this.clearTools();
 		this.textures.dispose();
 		this.unmount();
@@ -1192,9 +1217,12 @@ export class LevelSession {
 		return { direction, up };
 	}
 
-	private rebuild(): void {
-		this.request?.cancel();
+	private rebuild(editorUpdate = false): void {
+		const previous = this.request;
 		const request = this.request = new LevelReadiness();
+		// Opening tools during a stage load must still satisfy that stage's original waiter.
+		if (editorUpdate) previous?.resolve(request.promise);
+		else previous?.cancel();
 		const generation = ++this.generation;
 		void this.mount(generation).then(() => request.resolve(), error => {
 			if (generation !== this.generation) return;
@@ -1207,45 +1235,87 @@ export class LevelSession {
 	}
 
 	private async mount(generation: number): Promise<void> {
-		this.teardownOwned();
+		this.clearBuiltGeometry();
 		const payload = this.payload;
 		if (!payload || !this.ensureRoot()) return;
 		this.buildVisuals();
 		this.root.updateMatrixWorld(true);
 		this.gizmoPivot = this.isEditing ? selectionPivot(payload, this.solids, this.objects) : null;
 		this.refreshTools();
-		// With the tools off the level is scenery to a running game, so it
-		// keeps the collision and triggers it plays with. Only the tools'
-		// own preview goes without them.
-		const map = payload.document.tilemap;
-		const active = this.mode === 'play' || !this.toolsEnabled;
-		if (active && map && this.host.spawnTileBody) {
+		const live = this.mode === 'play' || !this.toolsEnabled || this.hasStageLevel || !!payload.document.tilemap;
+		if (live) {
+			this.spawnSectors(payload.document, this.mode === 'play');
+			for (const plane of payload.document.terrain ?? []) {
+				const geometry = terrainWorldGeometry(plane);
+				const body = this.host.spawnTerrain(
+					geometry.getAttribute('position').array as Float32Array,
+					Uint32Array.from(geometry.index!.array)
+				);
+				geometry.dispose();
+				if (body !== null) this.bodyHandles.push(body);
+			}
+		}
+		await Promise.all([
+			this.mountTiles(payload.document.tilemap),
+			this.spawnPlacements(live ? payload.document.entities : [], generation),
+		]);
+		if (generation !== this.generation) return;
+		this.updatePlacementVisuals(payload);
+		if (!this.isEditing) return;
+		this.gizmoPivot = selectionPivot(payload, this.solids, this.objects);
+		this.syncGizmo();
+	}
+
+	/** Game actors remain in their stage. Picking and layer visibility use their actual render objects. */
+	private updatePlacementVisuals(payload: LevelSyncPayload): void {
+		const hidden = this.isEditing && payload.hiddenLayers.includes('entity');
+		for (const entity of payload.document.entities) {
+			if (!entity.catalog) continue;
+			const placed = this.placements.get(entity.id);
+			if (!placed?.uuid) continue;
+			const object = this.host.entityObject?.(placed.uuid);
+			if (!object) continue;
+			if (hidden && !placed.hiddenLayers) {
+				const layers = placed.hiddenLayers = new Map<Object3D, number>();
+				object.traverse(child => {
+					layers.set(child, child.layers.mask);
+					child.layers.disableAll();
+				});
+			} else if (!hidden && placed.hiddenLayers) {
+				for (const [child, mask] of placed.hiddenLayers) child.layers.mask = mask;
+				delete placed.hiddenLayers;
+			}
+			if (this.isEditing && !hidden) {
+				object.userData.levelId = entity.id;
+				this.objects.set(entity.id, object);
+			}
+		}
+	}
+
+	/** Tool and selection changes reuse the mounted tile meshes, atlas textures and colliders. */
+	private mountTiles(map: LevelDocument['tilemap']): Promise<void> {
+		if (!map) {
+			this.clearTiles();
+			return EMPTY_LEVEL_READY;
+		}
+		const key = JSON.stringify(map);
+		if (this.tiles?.key === key) return this.tiles.ready;
+		this.clearTiles();
+		const tiles: MountedTilemap = { key, bodies: [], ready: EMPTY_LEVEL_READY };
+		this.tiles = tiles;
+		if (this.host.spawnTileBody) {
 			for (const colliders of tilemapCollision(map)) {
 				const body = this.host.spawnTileBody(colliders);
 				if (body == null) throw new Error(map.source + ': could not create tile collision body');
-				this.bodyHandles.push(body);
+				tiles.bodies.push(body);
 			}
 		}
-		const mountTiles = async () => {
-			if (!map) return;
-			const visual = await buildTilemapVisual(map);
-			if (this.generation !== generation) { visual.dispose(); return; }
-			this.tileVisual = visual;
+		tiles.ready = buildTilemapVisual(map).then(visual => {
+			if (this.tiles !== tiles) { visual.dispose(); return; }
+			tiles.visual = visual;
 			this.root.add(visual.root);
-		};
-		if (!active) { await mountTiles(); return; }
-
-		this.spawnSectors(payload.document, this.mode === 'play');
-		for (const plane of payload.document.terrain ?? []) {
-			const geometry = terrainWorldGeometry(plane);
-			const body = this.host.spawnTerrain(
-				geometry.getAttribute('position').array as Float32Array,
-				Uint32Array.from(geometry.index!.array)
-			);
-			geometry.dispose();
-			if (body !== null) this.bodyHandles.push(body);
-		}
-		await Promise.all([mountTiles(), this.spawnPlacements(payload.document, generation)]);
+		});
+		return tiles.ready;
 	}
 
 	/** Redraw the tool overlays over a fresh document. A drag's preview survives; a finished one is done. */
@@ -1356,8 +1426,9 @@ export class LevelSession {
 		}
 
 		if (!hidden.has('entity') && (editing || !payload.document.tilemap)) {
+			const liveActors = this.host.entityObject && (this.hasStageLevel || payload.document.tilemap);
 			for (const entity of payload.document.entities) {
-				if (!editing && entity.catalog) continue;
+				if (entity.catalog && (!editing || liveActors)) continue;
 				const marker = entity.typeId === 'zone'
 					? this.triggerOutline(entity.props)
 					: new Mesh(
@@ -1380,31 +1451,46 @@ export class LevelSession {
 		);
 	}
 
-	private async spawnPlacements(document: LevelDocument, generation: number): Promise<void> {
-		const current = () => generation === this.generation;
-		for (const entity of document.entities) {
-			if (!current()) return;
+	private async spawnPlacements(entities: EntityPlacement[], generation: number): Promise<void> {
+		const wanted = new Map(entities
+			.filter(entity => entity.typeId === 'catalog' || entity.typeId === 'zone')
+			.map(entity => [entity.id, { entity, key: JSON.stringify(entity) }] as const));
+		for (const [id, placed] of this.placements) {
+			if (wanted.get(id)?.key === placed.key) continue;
+			this.placements.delete(id);
+			if (placed.uuid) this.host.detach(placed.uuid);
+		}
+		for (const [id, { entity, key }] of wanted) {
+			if (generation !== this.generation) return;
+			let placed = this.placements.get(id);
+			if (!placed) {
+				placed = { key, ready: EMPTY_LEVEL_READY };
+				this.placements.set(id, placed);
+				placed.ready = this.spawnPlacement(entity, placed);
+			}
+			await placed.ready;
+		}
+	}
+
+	private async spawnPlacement(entity: EntityPlacement, placed: LivePlacement): Promise<void> {
+		const current = () => this.placements.get(entity.id) === placed;
+		try {
 			let uuid: string | null;
-			try {
-				if (entity.typeId === 'catalog') {
-					if (!this.host.spawnCatalog) throw new Error('Catalog spawning unavailable');
-					uuid = await this.host.spawnCatalog(entity, current);
-				} else if (entity.typeId === 'zone') {
-					uuid = await this.host.spawnZone({
-						name: entity.name,
-						position: entity.pose.position ?? { x: 0, y: 0, z: 0 },
-						...(entity.pose.rotation && { rotation: entity.pose.rotation }),
-						size: sizeOf(entity.props, { x: 2, y: 2, z: 2 }),
-					});
-				} else continue;
-			} catch (cause) {
-				throw new Error(`${document.tilemap?.source ?? 'Level'} object ${entity.id} (${entity.name}): ${cause}`, { cause });
+			if (entity.typeId === 'catalog') {
+				if (!this.host.spawnCatalog) throw new Error('Catalog spawning unavailable');
+				uuid = await this.host.spawnCatalog(entity, current);
+			} else {
+				uuid = await this.host.spawnZone({
+					name: entity.name,
+					position: entity.pose.position ?? { x: 0, y: 0, z: 0 },
+					...(entity.pose.rotation && { rotation: entity.pose.rotation }),
+					size: sizeOf(entity.props, { x: 2, y: 2, z: 2 }),
+				});
 			}
-			if (!current()) {
-				if (uuid) this.host.detach(uuid);
-				return;
-			}
-			if (uuid) this.ownedEntityIds.push(uuid);
+			if (uuid && current()) placed.uuid = uuid;
+			else if (uuid) this.host.detach(uuid);
+		} catch (cause) {
+			throw new Error(`${this.payload?.document.tilemap?.source ?? 'Level'} object ${entity.id} (${entity.name}): ${cause}`, { cause });
 		}
 	}
 
@@ -1489,11 +1575,22 @@ export class LevelSession {
 		this.gizmo.place(null, null);
 	}
 
-	private teardownOwned(): void {
-		this.tileVisual?.dispose();
-		this.tileVisual = undefined;
-		for (const uuid of this.ownedEntityIds) this.host.detach(uuid);
-		this.ownedEntityIds = [];
+	private clearPlacements(): void {
+		const previous = this.placements;
+		this.placements = new Map();
+		for (const placed of previous.values()) {
+			if (placed.uuid) this.host.detach(placed.uuid);
+		}
+	}
+
+	private clearTiles(): void {
+		if (!this.tiles) return;
+		this.tiles.visual?.dispose();
+		for (const handle of this.tiles.bodies) this.host.despawnBody(handle);
+		this.tiles = undefined;
+	}
+
+	private clearBuiltGeometry(): void {
 		for (const handle of this.bodyHandles) this.host.despawnBody(handle);
 		this.bodyHandles = [];
 		this.solids.clear();
@@ -1501,7 +1598,7 @@ export class LevelSession {
 		this.objects.clear();
 		this.selectionView = null;
 		for (const child of [...this.root.children]) {
-			if (child === this.tools) continue;
+			if (child === this.tools || child === this.tiles?.visual?.root) continue;
 			this.root.remove(child);
 			disposeObject(child);
 		}

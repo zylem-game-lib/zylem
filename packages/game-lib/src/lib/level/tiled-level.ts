@@ -29,8 +29,19 @@ export interface TiledLevelOptions {
 	pixelsPerUnit?: number;
 }
 
+/** Resource locations for importing an already decoded Tiled map. @public */
+export interface TiledParseOptions extends TiledLevelOptions {
+	/** Original map URL. Relative tilesets and file properties resolve against their owning file. */
+	source: string | URL;
+	/** Read an external JSON tileset. By default the engine loads it through its asset manager. */
+	readTileset?: (url: string) => Promise<unknown>;
+	/** Replace a resolved image or file URL with its permanent project asset reference. */
+	resolveAsset?: (url: string) => string;
+}
+
 const ZERO = { x: 0, y: 0 };
 const objectId = (id: number) => `tiled-${id}`;
+const keepUrl = (url: string) => url;
 
 type ObjectReference = { id: number; where: string };
 
@@ -38,14 +49,15 @@ function properties(
 	rows: TiledProperty[] = [],
 	base: string,
 	where = base,
-	refs?: ObjectReference[]
+	refs?: ObjectReference[],
+	resolveAsset = keepUrl
 ): Record<string, unknown> {
 	return Object.fromEntries(
 		rows.map(({ name, type, value }) => {
 			if (['__proto__', 'prototype', 'constructor'].includes(name))
 				fail(where, 'invalid property ' + name);
 			if (type === 'file' && typeof value === 'string' && value)
-				return [name, new URL(value, base).href];
+				return [name, resolveAsset(new URL(value, base).href)];
 			if (type === 'object') {
 				if (value === 0) return [name, null];
 				if (typeof value !== 'number') fail(where, 'invalid object reference in ' + name);
@@ -110,18 +122,18 @@ async function readJSON<T>(url: string): Promise<T> {
 	}
 }
 
-async function loadAtlas(entry: TiledTileset, mapUrl: string): Promise<AtlasSource> {
+async function loadAtlas(entry: TiledTileset, mapUrl: string, readTileset: (url: string) => Promise<unknown>, resolveAsset: (url: string) => string): Promise<AtlasSource> {
 	const base = entry.source ? new URL(entry.source, mapUrl).href : mapUrl;
 	if (entry.source && /\.tsx$/i.test(new URL(base).pathname))
 		fail(base, 'export the external tileset as .tsj');
-	const set = entry.source ? await readJSON<TiledTileset>(base) : entry;
-	if (!set.image || (set.tilerendersize && set.tilerendersize !== 'tile'))
+	const set = entry.source ? await readTileset(base) as TiledTileset : entry;
+	if (typeof set?.image !== 'string' || !set.image || (set.tilerendersize && set.tilerendersize !== 'tile'))
 		fail(base, 'expected an image atlas rendered at tile size');
 	const atlas: LevelTileAtlas = {
 		firstGid: positiveInt(entry.firstgid!, base),
 		count: positiveInt(set.tilecount, base),
 		columns: positiveInt(set.columns, base),
-		image: new URL(set.image, base).href,
+		image: resolveAsset(new URL(set.image, base).href),
 		imageWidth: positiveInt(set.imagewidth, base),
 		imageHeight: positiveInt(set.imageheight, base),
 		width: positiveInt(set.tilewidth, base),
@@ -218,7 +230,8 @@ function importObject(
 	map: LevelTilemap,
 	sources: AtlasSource[],
 	where: string,
-	refs: ObjectReference[]
+	refs: ObjectReference[],
+	resolveAsset: (url: string) => string
 ): EntityPlacement | undefined {
 	if (object.template) fail(where, 'detach object templates on export');
 	if (![object.x, object.y, object.rotation ?? 0].every(Number.isFinite))
@@ -231,8 +244,8 @@ function importObject(
 	const overridden = new Set(object.properties?.map((property) => property.name));
 	const inherited = tile?.properties?.filter((property) => !overridden.has(property.name));
 	const props = {
-		...properties(inherited, source?.base ?? map.source, where, refs),
-		...properties(object.properties, map.source, where, refs),
+		...properties(inherited, source?.base ?? map.source, where, refs, resolveAsset),
+		...properties(object.properties, map.source, where, refs, resolveAsset),
 	};
 	if (
 		role === 'Solid' ||
@@ -299,17 +312,36 @@ function importObject(
 	};
 }
 
+function tiledMap(input: unknown, source: string): TiledMap {
+	const data = input as TiledMap;
+	if (data?.type !== 'map' || data.orientation !== 'orthogonal' || data.infinite)
+		fail(source, 'expected a finite orthogonal Tiled JSON map');
+	if (!Array.isArray(data.tilesets) || !Array.isArray(data.layers))
+		fail(source, 'expected tilesets and layers arrays');
+	return data;
+}
+
+/** Warm the map and external tileset JSON for a later loadTiledLevel call during a stage change. @public */
+export async function preloadTiledLevel(url: string | URL): Promise<void> {
+	const source = new URL(url, globalThis.document?.baseURI).href;
+	const data = tiledMap(await readJSON(source), source);
+	await Promise.all(data.tilesets.map(entry =>
+		entry.source ? readJSON(new URL(entry.source, source).href) : undefined));
+}
+
 /** Import a finite orthogonal Tiled JSON map for Stage.playLevel. @public */
 export async function loadTiledLevel(
 	url: string | URL,
 	options: TiledLevelOptions = {}
 ): Promise<LevelDocument> {
 	const source = new URL(url, globalThis.document?.baseURI).href;
-	const data = await readJSON<TiledMap>(source);
-	if (data?.type !== 'map' || data.orientation !== 'orthogonal' || data.infinite)
-		fail(source, 'expected a finite orthogonal Tiled JSON map');
-	if (!Array.isArray(data.tilesets) || !Array.isArray(data.layers))
-		fail(source, 'expected tilesets and layers arrays');
+	return parseTiledLevel(await readJSON(source), { ...options, source });
+}
+
+/** Convert decoded Tiled JSON into the same editable v2 LevelDocument that Stage.playLevel accepts. @public */
+export async function parseTiledLevel(input: unknown, options: TiledParseOptions): Promise<LevelDocument> {
+	const source = new URL(options.source, globalThis.document?.baseURI).href;
+	const data = tiledMap(input, source);
 	const tileWidth = positiveInt(data.tilewidth, source),
 		tileHeight = positiveInt(data.tileheight, source);
 	const pixelsPerUnit = options.pixelsPerUnit ?? tileWidth;
@@ -318,7 +350,8 @@ export async function loadTiledLevel(
 	const renderOrder = data.renderorder ?? 'right-down';
 	if (!['right-down', 'right-up', 'left-down', 'left-up'].includes(renderOrder))
 		fail(source, 'invalid render order');
-	const sources = await Promise.all(data.tilesets.map((entry) => loadAtlas(entry, source)));
+	const { readTileset = readJSON, resolveAsset = keepUrl } = options;
+	const sources = await Promise.all(data.tilesets.map((entry) => loadAtlas(entry, source, readTileset, resolveAsset)));
 	const map: LevelTilemap = {
 		source,
 		pixelsPerUnit,
@@ -372,7 +405,7 @@ export async function loadTiledLevel(
 				const location = `${where} object ${object.id} (${object.name ?? ''})`;
 				if (ids.has(object.id)) fail(location, 'duplicate object ID');
 				ids.add(positiveInt(object.id, location));
-				const entry = importObject(object, style.offset, map, sources, location, references);
+				const entry = importObject(object, style.offset, map, sources, location, references, resolveAsset);
 				if (entry) {
 					entities.push(entry);
 					actorOrder ??= order;

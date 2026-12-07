@@ -32,6 +32,17 @@ export class KeyboardProvider implements InputProvider {
 		return this.keyStates.get(key) || false;
 	}
 
+	/** Carry physical holds into a new stage's mapping without generating another button press. */
+	inheritHeldKeys(previous: KeyboardProvider): void {
+		for (const [key, down] of previous.keyStates) {
+			if (!down) continue;
+			this.keyStates.set(key, true);
+			this.keyButtonStates.set(key, {
+				pressed: false, released: false, held: previous.keyButtonStates.get(key)?.held || Number.EPSILON,
+			});
+		}
+	}
+
 	private handleButtonState(key: string, delta: number): ButtonState {
 		let state = this.keyButtonStates.get(key);
 		if (!state) {

@@ -58,6 +58,12 @@ export class Stage {
 
 	/** The level every load plays, until {@link closeLevel}. */
 	private levelDocument: LevelDocument | null = null;
+	/** The authored level supplied to playLevel, independent of the editor's working copy. */
+	getLevelDocument(): LevelDocument | null {
+		return this.levelDocument;
+	}
+	/** @internal Notify the active game's editor bridge of a live level replacement. */
+	declare onLevelDocumentChanged?: () => void;
 	declare private beforeLoadReady?: LevelReadiness;
 
 	/** Placement armed before the runtime stage exists, applied on load. */
@@ -308,6 +314,7 @@ export class Stage {
 		this.beforeLoadReady = undefined;
 		this.levelDocument = document;
 		this.wrappedStage?.playLevel(document);
+		this.onLevelDocumentChanged?.();
 		return this;
 	}
 
@@ -330,6 +337,7 @@ export class Stage {
 		this.beforeLoadReady = undefined;
 		this.levelDocument = null;
 		this.wrappedStage?.closeLevel();
+		this.onLevelDocumentChanged?.();
 		return this;
 	}
 

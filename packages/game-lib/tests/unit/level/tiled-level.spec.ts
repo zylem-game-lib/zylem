@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Mesh, Scene, Texture } from 'three';
+import { Group, Mesh, Scene, Texture } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LevelDocument } from '@zylem/bridge';
 import { assetManager } from '../../../src/lib/core/asset-manager';
-import { loadTiledLevel } from '../../../src/lib/level/tiled-level';
+import { loadTiledLevel, parseTiledLevel, preloadTiledLevel } from '../../../src/lib/level/tiled-level';
 import { atlasFor, cellPoint } from '../../../src/lib/level/tiled-format';
 import { buildTilemapVisual, tilemapCollision } from '../../../src/lib/level/tilemap-play';
 import { createLevelActor } from '../../../src/lib/level/catalog-placement';
@@ -33,6 +33,36 @@ function fixture(change?: (map: ReturnType<typeof read>) => void) {
 }
 
 describe('Tiled JSON import', () => {
+	it('produces the same native document from decoded project files and resolves assets against their owning files', async () => {
+		const map = read(mapUrl);
+		const readTileset = vi.fn(async (url: string) => read(url));
+		const parsed = await parseTiledLevel(map, { source: mapUrl, readTileset });
+		expect(parsed).toEqual(await fixture().document);
+		expect(readTileset).toHaveBeenCalledWith(new URL('tiles/foundry.tsj', base).href);
+
+		map.layers[2].objects[0].properties.push({ name: 'portrait', type: 'file', value: 'art/entry.png' });
+		const project = await parseTiledLevel(map, {
+			source: mapUrl, readTileset,
+			resolveAsset: url => '/api/assets/' + url.slice(base.href.length) + '/raw',
+		});
+		expect(project.tilemap!.atlases[0]!.image).toBe('/api/assets/art/foundry.png/raw');
+		expect(project.entities.find(e => e.name === 'entry')!.props.portrait).toBe('/api/assets/art/entry.png/raw');
+		expect(project.tilemap!.layers).toEqual(parsed.tilemap!.layers);
+		expect(project.tilemap!.atlases[0]!.collision).toEqual(parsed.tilemap!.atlases[0]!.collision);
+		await expect(parseTiledLevel({ version: 2, entities: [] }, { source: mapUrl })).rejects.toThrow(/Tiled JSON map/);
+	});
+
+	it('prefetches map and tileset files and defers cell conversion until entry', async () => {
+		const json = vi.spyOn(assetManager, 'loadJSON').mockImplementation(async url => {
+			const data = read(url);
+			if (url === mapUrl) data.layers[1].data = 'not an array';
+			return data;
+		});
+		await preloadTiledLevel(mapUrl);
+		expect(json.mock.calls.map(([url]) => url)).toEqual([mapUrl, new URL('tiles/foundry.tsj', base).href]);
+		await expect(loadTiledLevel(mapUrl)).rejects.toThrow(/JSON tile arrays/);
+	});
+
 	it('resolves external atlases, world poses, markers, typed behavior overrides and native JSON round trips', async () => {
 		const { json, document } = fixture();
 		const level = await document;
@@ -133,6 +163,52 @@ describe('Tiled JSON import', () => {
 	});
 });
 
+it('edits a running map without rebuilding its tiles or unrelated live placements', async () => {
+	const level = await fixture().document;
+	const scene = new Scene();
+	const actors = new Map<string, Group>();
+	const spawn = vi.fn(async () => {
+		const object = new Group();
+		scene.add(object);
+		actors.set(object.uuid, object);
+		return object.uuid;
+	});
+	const detach = vi.fn((uuid: string) => actors.get(uuid)?.removeFromParent());
+	const tileBody = vi.fn(() => ({}));
+	vi.spyOn(assetManager, 'loadTexture').mockResolvedValue(new Texture());
+	const session = new LevelSession({
+		getScene: () => scene, cameraId: () => null, viewDirection: () => ({ x: 0, y: 0, z: -1 }),
+		camera: () => null, viewport: () => null, physicsHit: () => null,
+		spawnCatalog: spawn, entityObject: id => actors.get(id) ?? null,
+		spawnZone: async zone => zone.name, detach, spawnHulls: () => null, spawnTerrain: () => null,
+		spawnTileBody: tileBody, despawnBody() {}, publishGesture() {}, publishSelect() {}, publishNotice() {},
+	});
+	session.play(level);
+	await session.whenReady();
+	const tiles = scene.getObjectByName('level-tilemap');
+	const bodies = tileBody.mock.calls.length;
+	const count = spawn.mock.calls.length;
+	const sync = async (hide = false) => {
+		session.sync({ document: structuredClone(level), hiddenLayers: hide ? ['entity'] : [],
+			selectedIds: [], activeLayer: 'entity', placement: null, tools: true });
+		await session.whenReady();
+	};
+	await sync(true);
+	expect([...actors.values()].every(object => object.layers.mask === 0)).toBe(true);
+	await sync();
+	expect([...actors.values()].every(object => object.layers.mask !== 0)).toBe(true);
+	expect(detach).not.toHaveBeenCalled();
+	expect(spawn).toHaveBeenCalledTimes(count);
+	const actor = level.entities.find(entity => entity.catalog)!;
+	actor.pose.position!.x += 1;
+	await sync();
+	expect(detach).toHaveBeenCalledTimes(1);
+	expect(spawn).toHaveBeenCalledTimes(count + 1);
+	expect(scene.getObjectByName('level-tilemap')).toBe(tiles);
+	expect(tileBody).toHaveBeenCalledTimes(bodies);
+	session.dispose();
+});
+
 it('cancels a delayed placement, cleans up a failed map, and can play again', async () => {
 	const level = await fixture().document;
 	const scene = new Scene(), detach = vi.fn(), despawn = vi.fn();
@@ -149,8 +225,17 @@ it('cancels a delayed placement, cleans up a failed map, and can play again', as
 	session.play(level);
 	const first = session.whenReady();
 	await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+	// Opening the editor joins the current load while its factory is still pending.
+	session.sync({ document: structuredClone(level), hiddenLayers: [], activeLayer: 'entity',
+		selectedIds: [], placement: null, tools: true });
+	const editing = session.whenReady();
+	let superseded = false;
+	void first.catch(() => { superseded = true; });
+	await Promise.resolve();
+	expect(superseded).toBe(false);
 	session.play(native);
 	await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+	await expect(editing).rejects.toMatchObject({ name: 'AbortError' });
 	finish('stale');
 	await session.whenReady();
 	expect(detach).toHaveBeenCalledWith('stale');

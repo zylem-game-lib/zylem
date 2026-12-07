@@ -39,7 +39,7 @@ export type {
 /** @public */
 export { createStage } from '../lib/stage/stage';
 /** @public */
-export { loadTiledLevel, type TiledLevelOptions } from '../lib/level/tiled-level';
+export { loadTiledLevel, parseTiledLevel, preloadTiledLevel, type TiledLevelOptions, type TiledParseOptions } from '../lib/level/tiled-level';
 /** @public */
 export { streamLevel } from '../lib/level/stream-level';
 /** @public */
@@ -91,6 +91,7 @@ export type { StageNavigationOptions } from '../lib/core/interfaces';
 /** @public */
 export type {
 	StageTransitionConfig,
+	StageTransitionCover,
 	StageTransitionEasing,
 	ZylemTransitionShader,
 } from '../lib/graphics/stage-transition';

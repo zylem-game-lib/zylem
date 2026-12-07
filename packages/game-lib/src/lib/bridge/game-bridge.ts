@@ -853,6 +853,10 @@ export class GameBridge {
 		this.channel.send('stage:snapshot', snapshot);
 	}
 
+	publishLevelSource(stageId: string, document: LevelDocument | null): void {
+		this.channel.send('level:source', { stageId, document });
+	}
+
 	/** RAF-coalesced entity add/update stream; merged by uuid per frame. */
 	queueEntityUpsert(entities: EntitySummaryPayload[]): void {
 		if (!entities.length) return;

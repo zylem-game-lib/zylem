@@ -27,14 +27,31 @@ export type ZylemTransitionShader = (ctx: {
 /** Named easing curves for transition progress. */
 export type StageTransitionEasing = 'linear' | 'easeInOut';
 
+/** A two-part transition that suspends gameplay while the display closes, loads and opens. @public */
+export interface StageTransitionCover {
+	/** Closing and opening masks. Both default to a circular iris with a dithered edge. */
+	close?: 'iris' | 'dissolve';
+	open?: 'iris' | 'dissolve';
+	/** Opaque CSS color shown during loading. Defaults to black. */
+	color?: string;
+	/** Name of the entity at the center of the iris in each stage. Falls back to screen center. */
+	focus?: string;
+	/** Sprite animation to advance on the focus entity while simulation is suspended. */
+	animation?: string;
+	/** Await assets or queue a level while the display is fully covered. Failure reopens the outgoing stage. */
+	prepare?: (signal: AbortSignal) => void | Promise<unknown>;
+}
+
 /**
  * Configuration for a stage transition, passed as
  * `game.nextStage({ transition: { ... } })`. All fields are optional;
  * `{ transition: {} }` yields a 0.8s eased crossfade.
  */
 export interface StageTransitionConfig {
-	/** Transition length in seconds (default `0.8`). */
+	/** Transition length in seconds (default `0.8`). A cover splits this between closing and opening, excluding load time. */
 	duration?: number;
+	/** Close through a color and reopen after the incoming stage is ready. Takes precedence over a blend shader. */
+	cover?: StageTransitionCover;
 	/**
 	 * The blend shader (e.g. `createStageTransition({ pattern: 'noise' }).shader`
 	 * from `@zylem/shaders`, or a `ZylemStageTransition` object directly).
@@ -84,7 +101,7 @@ export function resolveStageTransition(
 			? shaderOption
 			: shaderOption?.shader ?? crossfadeTransitionShader;
 	return {
-		duration: Math.max(0.01, config.duration ?? 0.8),
+		duration: Number.isFinite(config.duration) ? Math.max(0.01, config.duration!) : 0.8,
 		shader,
 		easing: resolveEasing(config.easing),
 		onComplete: config.onComplete,

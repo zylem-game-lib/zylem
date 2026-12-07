@@ -19,6 +19,7 @@ import {
 } from './game-config';
 import { AspectRatioDelegate } from '../device/aspect-ratio';
 import { GameCanvas } from './game-canvas';
+import { StageCover } from '../graphics/stage-cover';
 import { GameDebugDelegate } from './game-debug-delegate';
 import { GameLoadingDelegate, GameLoadingEvent } from './game-loading-delegate';
 import { gameEventBus, GameStateUpdatedPayload } from './game-event-bus';
@@ -90,6 +91,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	aspectRatioDelegate: AspectRatioDelegate | null = null;
 	resolvedConfig: GameConfig | null = null;
 	gameCanvas: GameCanvas | null = null;
+	private stageCover: StageCover | null = null;
 	private animationFrameId: number | null = null;
 	private isDisposed = false;
 	/**
@@ -192,10 +194,14 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 				this.currentStage()?.wrappedStage?.debugDelegate?.syncLevel(payload);
 			},
 			levelPlay: (document) => {
-				this.currentStage()?.wrappedStage?.debugDelegate?.playLevel(document);
+				this.currentStage()?.wrappedStage?.debugDelegate?.playLevel(document, 'editor');
 			},
 			levelClose: () => {
-				this.currentStage()?.wrappedStage?.debugDelegate?.closeLevel();
+				const stage = this.currentStage();
+				const level = stage?.getLevelDocument();
+				const delegate = stage?.wrappedStage?.debugDelegate;
+				if (level) delegate?.playLevel(level, 'editor');
+				else delegate?.closeLevel();
 			},
 			applySwatches: (payload) => {
 				const delegate = this.currentStage()?.wrappedStage?.debugDelegate;
@@ -339,20 +345,61 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		return this.loadInFlight;
 	}
 
+	isTransitioning(): boolean {
+		return Boolean(this.stageCover || this.rendererManager?.transitionActive);
+	}
+
 	async loadStage(
 		stage: Stage,
 		stageIndex: number = 0,
 		transition?: StageTransitionConfig,
 	): Promise<void> {
+		if (this.isDisposed) return;
 		if (this.loadInFlight) {
 			console.warn('loadStage ignored: a stage load is already in progress');
 			return;
 		}
 		this.loadInFlight = true;
+		let coverCompleted = false;
 		try {
-			await this.performLoadStage(stage, stageIndex, transition);
+			const outgoing = this.currentStage();
+			if (transition?.cover && outgoing && this.gameCanvas && this.hasStarted) {
+				const cover = new StageCover(this.gameCanvas, transition.cover, resolveStageTransition(transition));
+				await this.loadUnderCover(cover, outgoing, stage, stageIndex);
+				coverCompleted = !this.isDisposed;
+			} else {
+				if (transition?.cover?.prepare) await transition.cover.prepare(new AbortController().signal);
+				if (!this.isDisposed) await this.performLoadStage(stage, stageIndex, transition?.cover ? undefined : transition);
+			}
 		} finally {
 			this.loadInFlight = false;
+		}
+		if (coverCompleted) transition?.onComplete?.();
+	}
+
+	private async loadUnderCover(cover: StageCover, outgoing: Stage, next: Stage, index: number) {
+		this.stageCover = cover;
+		const originalRuntime = outgoing.wrappedStage;
+		try {
+			await cover.animate(outgoing, 'close');
+			await cover.prepare();
+			await this.performLoadStage(next, index);
+			if (this.isDisposed) return;
+			await next.whenLevelReady();
+			next.wrappedStage?.cameraManagerRef?.update(0);
+			await cover.animate(next, 'open');
+		} catch (error) {
+			if (this.isDisposed) return;
+			// A failed preload preserves the live world. A failed mount needs
+			// a fresh instance of the outgoing stage before the cover reopens.
+			if (this.currentStage() !== outgoing || outgoing.wrappedStage !== originalRuntime) {
+				await this.performLoadStage(outgoing, this.stages.indexOf(outgoing));
+			}
+			await cover.animate(outgoing, 'open');
+			throw error;
+		} finally {
+			cover.dispose();
+			this.stageCover = null;
 		}
 	}
 
@@ -403,7 +450,16 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		entityThumbnailCache.setRenderer(this.rendererManager.renderer);
 
 		// Start stage loading with shared renderer manager
-		await stage.load(this.id, config?.camera as ZylemCamera | null, this.rendererManager);
+		try {
+			await stage.load(this.id, config?.camera as ZylemCamera | null, this.rendererManager);
+		} catch (error) {
+			this.unloadStage(stage);
+			throw error;
+		}
+		if (this.isDisposed) {
+			this.unloadStage(stage);
+			return;
+		}
 
 		this.stageMap.set(stage.wrappedStage!.uuid, stage);
 		this.currentStageId = stage.wrappedStage!.uuid;
@@ -422,6 +478,8 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 		// Wire callback so runtime changes to stage input config take effect immediately
 		stage.onInputConfigChanged = () => this.applyInputConfig(stage);
+		stage.onLevelDocumentChanged = () =>
+			this.gameBridge.publishLevelSource(this.currentStageId, stage.getLevelDocument());
 
 		// For stages loaded AFTER `start()` has already run (e.g. via
 		// `game.nextStage()` or a direct `loadStage` call), drive the
@@ -456,7 +514,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			this.globalInputConfig ?? {},
 			stage.inputConfig ?? {},
 		);
-		this.inputManager.configure(merged);
+		this.inputManager.configure(merged, this.stageCover !== null);
 	}
 
 	/**
@@ -474,12 +532,16 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		if (!this.currentStageId) return;
 		const current = this.getStage(this.currentStageId);
 		if (!current) return;
+		this.unloadStage(current);
+	}
 
+	private unloadStage(current: Stage) {
 		this.clearEntityThumbnailWiring();
 		entityThumbnailCache.clear();
 
 		// Disconnect input config callback from outgoing stage
 		current.onInputConfigChanged = null;
+		delete current.onLevelDocumentChanged;
 
 		if (current?.wrappedStage) {
 			try {
@@ -560,6 +622,11 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	 * @param deltaTime Optional delta time in seconds. If not provided, uses timer delta.
 	 */
 	step(deltaTime?: number): void {
+		if (this.stageCover) {
+			// Consume button edges during the handoff without running any gameplay.
+			this.inputManager.getInputs(deltaTime ?? this.timer.getDelta());
+			return;
+		}
 		const stage = this.currentStage();
 		if (!stage || !stage.wrappedStage) return;
 
@@ -577,7 +644,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		// the current stage). If so, don't push an update into the now-detached
 		// or not-yet-loaded stage this frame.
 		const activeStage = this.currentStage();
-		if (activeStage !== stage || !activeStage?.wrappedStage) {
+		if (this.stageCover || activeStage !== stage || !activeStage?.wrappedStage) {
 			this.totalTime += clampedDelta;
 			state.time = this.totalTime;
 			return;
@@ -609,7 +676,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		// Outside the pause check: the transform tool pauses the simulation, and
 		// its drags still have to reach the editor's fields.
 		this.gameBridge.publishSelectedPoses();
-		this.cutscenePreview.frame();
+		if (!this.stageCover) this.cutscenePreview.frame();
 		if (!this.isDisposed) {
 			this.animationFrameId = requestAnimationFrame(this.frameCallback);
 		}
@@ -617,6 +684,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 	dispose() {
 		this.isDisposed = true;
+		this.stageCover?.dispose();
 		this.cutscenePreview.unload();
 		this.catalogUnsubscribe?.();
 		this.catalogUnsubscribe = null;
@@ -921,6 +989,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			stage: this.buildStageConfigPayload(),
 			entities: this.buildEntitiesPayload(),
 		});
+		this.gameBridge.publishLevelSource(this.currentStageId, this.currentStage()?.getLevelDocument() ?? null);
 	}
 
 	/**

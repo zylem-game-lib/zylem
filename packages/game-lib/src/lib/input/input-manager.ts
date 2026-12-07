@@ -38,11 +38,16 @@ export class InputManager {
 	 * Reconfigure keyboard and mouse providers at runtime without affecting gamepad providers.
 	 * Disposes existing keyboard/mouse providers and creates new ones from the given config.
 	 */
-	configure(config: GameInputConfig): void {
+	configure(config: GameInputConfig, preserveHeldKeys = false): void {
 		const players = this.buildPlayerEntries(config);
 
 		for (const { player, config: playerConfig, isP1 } of players) {
 			const providers = this.inputMap.get(player) ?? [];
+			const next = this.createConfigurableProviders(playerConfig, isP1);
+			if (preserveHeldKeys) {
+				const keyboard = providers.find(provider => provider instanceof KeyboardProvider);
+				if (keyboard) next.find(provider => provider instanceof KeyboardProvider)?.inheritHeldKeys(keyboard);
+			}
 
 			// Dispose and remove dynamic providers while preserving persistent gamepad providers.
 			const remaining = providers.filter(p => {
@@ -53,7 +58,7 @@ export class InputManager {
 				return true;
 			});
 
-			this.inputMap.set(player, [...this.createConfigurableProviders(playerConfig, isP1), ...remaining]);
+			this.inputMap.set(player, [...next, ...remaining]);
 		}
 	}
 

@@ -211,8 +211,8 @@ export class StageDebugDelegate {
 	}
 
 	/** Respawn the document for play: hull collision, hidden brush faces, live zones. */
-	playLevel(document: LevelDocument): void {
-		this.levelSession.play(document);
+	playLevel(document: LevelDocument, source: 'stage' | 'editor' = 'stage'): void {
+		this.levelSession.play(document, source);
 		this.stage.navigation.setTool({ tool: 'none' });
 		this.stage.navigation.sync(document);
 		this.syncTransformTool();
@@ -297,6 +297,10 @@ export class StageDebugDelegate {
 				return this.spawnLevelEntity(node);
 			},
 			spawnZone: zone => this.spawnLevelEntity(createZone({ ...zone, editorOwned: true })),
+			entityObject: uuid => {
+				const entity = this.resolveEntity(uuid);
+				return entity?.group ?? entity?.mesh ?? null;
+			},
 			detach: uuid => this.stage.entityDelegate.destroyLevelEntity(uuid),
 			spawnTileBody: colliders => {
 				const adapter = this.stage.world?.simulation.adapter;
@@ -590,6 +594,7 @@ export class StageDebugDelegate {
 	private selectableUuid(uuid: string | null | undefined): string | null {
 		if (!uuid) return null;
 		const entity = this.resolveEntity(uuid);
+		if (this.levelSession.isEditing && (entity?.group ?? entity?.mesh)?.userData.levelId) return null;
 		return entity && !entity.options?.editorOwned ? uuid : null;
 	}
 

@@ -273,7 +273,7 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	 * Go to the previous stage in the stage array. Pass `{ transition }` to
 	 * blend from the current stage instead of cutting.
 	 */
-	previousStage(options?: StageNavigationOptions) {
+	async previousStage(options?: StageNavigationOptions) {
 		if (!this.wrappedGame) {
 			console.error(this.refErrorMessage);
 			return;
@@ -288,7 +288,7 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 			console.error('previous stage called on first stage');
 			return;
 		}
-		this.wrappedGame.loadStage(previousStage, currentIndex - 1, options?.transition);
+		await this.wrappedGame.loadStage(previousStage, currentIndex - 1, options?.transition);
 	}
 
 	async loadStageFromId(stageId: string) {
@@ -316,7 +316,7 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	 *   transition: { duration: 1.2, shader: createStageTransition({ pattern: 'noise' }) },
 	 * });
 	 */
-	nextStage(options?: StageNavigationOptions) {
+	async nextStage(options?: StageNavigationOptions) {
 		if (!this.wrappedGame) {
 			console.error(this.refErrorMessage);
 			return;
@@ -329,12 +329,11 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 		if (stageState.next) {
 			console.log('next stage called');
 			const nextId = stageState.next.id;
-			StageManager.transitionForward(nextId);
+			await StageManager.transitionForward(nextId);
 			// After transition, current is the new stage
 			if (stageState.current) {
-				StageFactory.createFromBlueprint(stageState.current).then((stage) => {
-					this.wrappedGame?.loadStage(stage, 0, options?.transition);
-				});
+				const stage = await StageFactory.createFromBlueprint(stageState.current);
+				await this.wrappedGame?.loadStage(stage, 0, options?.transition);
 				return;
 			}
 		}
@@ -347,10 +346,23 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 			console.error('next stage called on last stage');
 			return;
 		}
-		this.wrappedGame.loadStage(nextStage, currentIndex + 1, options?.transition);
+		await this.wrappedGame.loadStage(nextStage, currentIndex + 1, options?.transition);
 	}
 
-	async goToStage() { }
+	/** Navigate to a registered stage or its zero-based index. Resolves after a covered transition reopens. */
+	async goToStage(target?: Stage | number, options?: StageNavigationOptions): Promise<void> {
+		const runtime = this.wrappedGame;
+		if (!runtime || target === undefined || runtime.isLoading()) return;
+		const index = typeof target === 'number' ? target : runtime.stages.indexOf(target);
+		const stage = runtime.stages[index];
+		if (!stage) throw new RangeError('The destination is not a stage in this game.');
+		await runtime.loadStage(stage, index, options?.transition);
+	}
+
+	/** Whether a display cover or shader blend is active. */
+	isTransitioning(): boolean {
+		return this.wrappedGame?.isTransitioning() ?? false;
+	}
 
 	async end() { }
 

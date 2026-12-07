@@ -21,6 +21,7 @@ export type { ZylemPostEffect } from '../lib/camera/renderer-manager';
 // Stage transition contract (structurally compatible with @zylem/shaders)
 export type {
 	StageTransitionConfig,
+	StageTransitionCover,
 	StageTransitionEasing,
 	ZylemTransitionShader,
 } from '../lib/graphics/stage-transition';

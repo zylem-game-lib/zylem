@@ -366,6 +366,9 @@ export class LevelPicker {
 	/** {@link object}, with how far along the ray it was hit. */
 	objectHit(ray: GizmoRay): { id: string; distance: number; point: Vector3 } | null {
 		this.raycaster.set(ray.origin, ray.direction);
+		// Sprite.raycast needs the viewing camera to intersect its billboard.
+		const camera = this.view.camera();
+		if (camera) this.raycaster.camera = camera;
 		const pickables: Object3D[] = [...this.visibleMeshes(), ...this.objects.values()];
 		for (const hit of this.raycaster.intersectObjects(pickables, true)) {
 			if (!isShown(hit.object)) continue;

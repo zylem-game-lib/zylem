@@ -506,11 +506,11 @@ export class StageEntityDelegate implements BehaviorHost {
 	// ─── Lookup ──────────────────────────────────────────────────────────────
 
 	/** Get an entity by its name; returns null if not found. */
-	getEntityByName(name: string): BaseNode | null {
+	getEntityByName(name: string, warnIfMissing = true): BaseNode | null {
 		for (const child of this.childrenMap.values()) {
 			if (child.name === name) return child;
 		}
-		console.warn(`Entity ${name} not found`);
+		if (warnIfMissing) console.warn(`Entity ${name} not found`);
 		return null;
 	}
 

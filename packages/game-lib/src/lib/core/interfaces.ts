@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { UpdateFunction, SetupFunction, DestroyFunction } from './base-node-life-cycle';
 import type { StageTransitionConfig } from '../graphics/stage-transition';
+import type { Stage } from '../stage/stage';
 
 export type LoadingEvent = {
 	type: 'start' | 'progress' | 'complete';
@@ -20,9 +21,11 @@ export interface StageNavigationOptions {
 
 export interface IGame<TGlobals extends Record<string, unknown> = any> {
     start: () => Promise<this>;
-    nextStage: (options?: StageNavigationOptions) => void;
-    previousStage: (options?: StageNavigationOptions) => void;
+    nextStage: (options?: StageNavigationOptions) => Promise<void>;
+    previousStage: (options?: StageNavigationOptions) => Promise<void>;
     reset: (options?: StageNavigationOptions) => Promise<void>;
+    goToStage: (target?: Stage | number, options?: StageNavigationOptions) => Promise<void>;
+    isTransitioning: () => boolean;
     pause: () => Promise<void>;
     resume: () => Promise<void>;
     onLoading: (callback: (event: LoadingEvent) => void) => void;
@@ -30,7 +33,6 @@ export interface IGame<TGlobals extends Record<string, unknown> = any> {
 
     ////////////////////////////////////////////////////
     end: () => Promise<void>; // TODO: need implementation
-    goToStage: () => void; // TODO: need implementation
     ////////////////////////////////////////////////////
 }
 
