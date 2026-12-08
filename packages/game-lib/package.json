@@ -318,7 +318,7 @@
     "tsup": "^8.5.1",
     "typedoc": "^0.28.20",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite-plugin-solid": "^2.11.14",
+    "vite-plugin-solid": "^2.11.17",
     "vitest": "^4.0.18",
     "webgpu": "0.6.2"
   }
