@@ -58,9 +58,12 @@ import type { BehaviorSystem, BehaviorSystemFactory } from '@zylem/behaviors/cor
 import { applyTransformChanges, TransformableEntity } from '../actions/capabilities/apply-transform';
 import { StageEntityDelegate, StageEntityInput } from './stage-entity-delegate';
 import { StagePointerDelegate, type StagePointerHost } from './stage-pointer-delegate';
+import type { GameInputConfig } from '../game/game-interfaces';
 export type { LoadingEvent };
 
 export interface ZylemStageConfig {
+	/** Input overrides merged over the game's defaults while this stage is active. */
+	input?: GameInputConfig;
 	background?: StageBackground;
 	inputs: Record<string, string[]>;
 	backgroundColor: Color | string;
@@ -191,6 +194,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		// Update state with resolved config
 		this.state = {
 			...this.state,
+			input: parsed.config.input,
 			inputs: parsed.config.inputs,
 			backgroundColor: parsed.config.backgroundColor,
 			background: parsed.config.background,

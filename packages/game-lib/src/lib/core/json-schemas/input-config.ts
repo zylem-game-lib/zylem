@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import type { InputPlayer } from '../../input/input';
 
 /** Keyboard action → key-code list mapping. */
 export const KeyboardMappingSchema = Type.Record(Type.String(), Type.Array(Type.String()), {
@@ -131,15 +132,26 @@ export const GameInputPlayerConfigSchema = Type.Object(
 	{ title: 'GameInputPlayerConfig', additionalProperties: false },
 );
 
-/**
- * Top-level game input configuration (p1–p8).
- * Uses a string-keyed record so published JSON Schema does not inline the
- * player config eight times.
- */
-export const GameInputConfigSchema = Type.Record(Type.String(), GameInputPlayerConfigSchema, {
+/** A state maps to an image URL or an image with its click point in CSS pixels. @public */
+export const SpriteCursorConfigSchema = Type.Record(Type.String(), Type.Union([
+	Type.String({ minLength: 1 }),
+	Type.Object({
+		file: Type.String({ minLength: 1 }),
+		hotspot: Type.Optional(Type.Tuple([Type.Number(), Type.Number()])),
+	}, { additionalProperties: false }),
+]), { title: 'SpriteCursorConfig' });
+
+/** The shared cursor has its own shape. All other entries retain per-player validation. */
+const inputFields = Type.Object({
+	cursor: Type.Optional(Type.Union([SpriteCursorConfigSchema, Type.Literal(false)])),
+}, {
 	$id: 'GameInputConfig',
 	title: 'GameInputConfig',
-	description: 'Keys are player slots: p1, p2, p3, p4, p5, p6, p7, p8.',
+	description: 'Shared sprite cursor and player slots p1 through p8.',
+	additionalProperties: GameInputPlayerConfigSchema,
 });
 
-export type GameInputConfigJson = Static<typeof GameInputConfigSchema>;
+// TypeBox infers declared properties only. Include the slots covered by additionalProperties.
+export type GameInputConfigJson = Static<typeof inputFields> &
+	Partial<Record<InputPlayer, Static<typeof GameInputPlayerConfigSchema>>>;
+export const GameInputConfigSchema = Type.Unsafe<GameInputConfigJson>(inputFields);

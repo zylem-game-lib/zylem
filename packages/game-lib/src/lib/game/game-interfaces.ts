@@ -100,7 +100,20 @@ export interface GameInputPlayerConfig {
 	includeDefaults?: boolean;
 }
 
+/** An image URL, optionally paired with its click point in CSS pixels from the top left. @public */
+export type CursorSprite = string | { file: string; hotspot?: readonly [number, number] };
+
+/** Sprites for automatic pointer states and any names passed to stage.setCursorState(). @public */
+export interface SpriteCursorConfig {
+	default?: CursorSprite;
+	hover?: CursorSprite;
+	pressed?: CursorSprite;
+	[state: string]: CursorSprite | undefined;
+}
+
 export interface GameInputConfig {
+	/** Shared by all players. A stage can override individual states or restore the system cursor with false. */
+	cursor?: SpriteCursorConfig | false;
 	p1?: GameInputPlayerConfig;
 	p2?: GameInputPlayerConfig;
 	p3?: GameInputPlayerConfig;

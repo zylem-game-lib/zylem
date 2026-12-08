@@ -50,6 +50,31 @@ stage.onUpdate(({ inputs }) => {
 });
 ```
 
+## Sprite cursors
+
+Set `input.cursor` once on the game. Each key names a state and each value is an image URL. When the mouse enters a Zylem hover or droppable area, the game uses `hover`. Holding the primary button selects `pressed`. A stage can replace just the states it needs.
+
+```ts
+import { createGame, createStage } from '@zylem/game-lib/core';
+
+const harbor = createStage({ input: { cursor: { hover: '/ui/harbor-hand.png' } } });
+const game = createGame({
+	input: {
+		cursor: {
+			default: '/ui/arrow.png',
+			hover: '/ui/hand.png',
+			pressed: '/ui/grab.png',
+			aim: { file: '/ui/reticle.png', hotspot: [12, 12] },
+		},
+	},
+}, harbor);
+await game.start();
+```
+
+Call `harbor.setCursorState('aim')` when entering aim mode and `harbor.setCursorState(null)` when leaving it. A named state takes priority over `pressed`, then `hover`, then `default`. The cursor uses the first available image in that order. The system pointer stays visible while every matching image is loading or unavailable.
+
+The image draws at its intrinsic size. Its hotspot is the click point measured from its top-left corner in CSS pixels and defaults to `[0, 0]`. The sprite appears over the game canvas and yields to pointer lock, touch input, and the editor tools. Set `input: { cursor: false }` on a stage to use the system pointer there. Both the game and the active stage also accept this configuration through `setInputConfiguration`.
+
 ## Pitfalls
 
 - Pointer lock is ignored while the debug overlay consumes mouse events.
@@ -61,5 +86,6 @@ stage.onUpdate(({ inputs }) => {
 - [useMouseLook](/docs/api/input/functions/useMouseLook)
 - [useScreenCenterLook](/docs/api/input/functions/useScreenCenterLook)
 - [useMouse](/docs/api/input/functions/useMouse)
+- [SpriteCursorConfig](/docs/api/core/interfaces/SpriteCursorConfig)
 - [screenCenterLookTargets](/docs/api/input/functions/screenCenterLookTargets)
 - [screenCenterLookDeltas](/docs/api/input/functions/screenCenterLookDeltas)

@@ -116,6 +116,10 @@ export class StagePointerDelegate {
 		return this.session != null && !this.closing;
 	}
 
+	get isHovering(): boolean {
+		return this.hovered !== null;
+	}
+
 	get previewOpacity(): number {
 		return this.view?.opacity ?? 0;
 	}
@@ -556,11 +560,11 @@ export class StagePointerDelegate {
 	}
 
 	private onPointerMove = (event: PointerEvent): void => {
-		this.trackPointer(event);
+		this.setPointerPosition(event);
 	};
 
 	private onPointerDown = (event: PointerEvent): void => {
-		this.trackPointer(event);
+		this.setPointerPosition(event);
 		if (!this.pointerDown(event.button)) return;
 		event.preventDefault();
 		event.stopImmediatePropagation();
@@ -572,8 +576,9 @@ export class StagePointerDelegate {
 		this.cancel();
 	};
 
-	private trackPointer(event: PointerEvent): void {
-		const canvas = this.canvas;
+	/** Seed a new stage's picking ray when the mouse stays still during the handoff. */
+	setPointerPosition(event: Pick<PointerEvent, 'clientX' | 'clientY'>): void {
+		const canvas = this.host.getCanvas();
 		if (!canvas) return;
 		const rect = canvas.getBoundingClientRect();
 		if (rect.width <= 0 || rect.height <= 0) return;

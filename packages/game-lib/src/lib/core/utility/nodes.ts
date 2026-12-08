@@ -53,7 +53,7 @@ export async function convertNodes<TGlobals extends BaseGlobals>(
 	});
 
 	const converted = convertedDefault;
-	converted.input = configurations[0].input;
+	converted.input = configurations[0]?.input ?? converted.input;
 	
 	stages.forEach((stageInstance) => {
 		stageInstance.addEntities(entities as BaseNode[]);

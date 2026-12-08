@@ -17,6 +17,7 @@ import { ZylemBlueColor } from '../core/utility/vector';
 import type { ZylemShader } from '../graphics/material';
 import type { ZylemPostEffect } from '../camera/renderer-manager';
 import type { Vec3Components } from '../core/vector';
+import type { GameInputConfig } from '../game/game-interfaces';
 
 export type StageGLTFAssetLoaderConfig = {
 	meshopt?: boolean;
@@ -56,6 +57,7 @@ export function resolveGLTFLoaderConfig(
  * Stage configuration type for user-facing options.
  */
 export type StageConfigLike = Partial<{
+	input: GameInputConfig;
 	inputs: Record<string, string[]>;
 	/** Takes precedence over legacy background color/image/shader fields. */
 	background: StageBackground;
@@ -104,6 +106,7 @@ export class StageConfig {
 		public postProcessingEffects: ZylemPostEffect[] = [],
 		public ambientOcclusion: AmbientOcclusionOptions = false,
 		public background?: StageBackground,
+		public input?: GameInputConfig,
 	) { }
 }
 
@@ -183,6 +186,7 @@ export function parseStageOptions(options: any[] = []): ParsedStageOptions {
 		(config as any).postProcessingEffects ?? defaults.postProcessingEffects,
 		config.ambientOcclusion ? { ...config.ambientOcclusion } : false,
 		config.background ? structuredClone(config.background) : undefined,
+		config.input,
 	);
 
 	// Backward compat: first camera is the legacy `camera` field

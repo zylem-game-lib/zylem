@@ -33,6 +33,7 @@ export {
 	VirtualTouchJoysticksConfigSchema,
 	VirtualTouchConfigSchema,
 	MouseConfigSchema,
+	SpriteCursorConfigSchema,
 	GameInputPlayerConfigSchema,
 	GameInputConfigSchema,
 	type GameInputConfigJson,

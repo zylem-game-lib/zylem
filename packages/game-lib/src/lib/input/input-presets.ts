@@ -181,7 +181,7 @@ export function useVirtualControls(player: InputPlayer, options?: VirtualTouchCo
 	} as GameInputConfig;
 }
 
-const INPUT_PLAYERS: (keyof GameInputConfig)[] = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'];
+const INPUT_PLAYERS: InputPlayer[] = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'];
 
 /**
  * Deep-merges multiple GameInputConfig objects into one.
@@ -193,6 +193,9 @@ export function mergeInputConfigs(...configs: GameInputConfig[]): GameInputConfi
 	const result: GameInputConfig = {};
 
 	for (const config of configs) {
+		if (config.cursor !== undefined) {
+			result.cursor = config.cursor === false ? false : { ...result.cursor, ...config.cursor };
+		}
 		for (const player of INPUT_PLAYERS) {
 			const source = config[player];
 			if (!source) continue;

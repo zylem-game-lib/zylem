@@ -24,6 +24,7 @@ export {
 	VirtualTouchJoysticksConfigSchema,
 	VirtualTouchConfigSchema,
 	MouseConfigSchema,
+	SpriteCursorConfigSchema,
 	GameInputPlayerConfigSchema,
 	GameInputConfigSchema,
 	ColorJsonSchema,

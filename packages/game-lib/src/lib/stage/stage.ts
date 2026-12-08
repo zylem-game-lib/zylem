@@ -55,6 +55,7 @@ export class Stage {
 
 	/** Per-stage input configuration overrides. Merged with game-level defaults on stage load. */
 	inputConfig: GameInputConfig | null = null;
+	declare private selectedCursorState?: string | null;
 
 	/** The level every load plays, until {@link closeLevel}. */
 	private levelDocument: LevelDocument | null = null;
@@ -97,6 +98,17 @@ export class Stage {
 			this.onInputConfigChanged();
 		}
 		return this;
+	}
+
+	/** Select a mapped cursor sprite. Pass null to resume hover and press feedback. */
+	setCursorState(state: string | null): this {
+		this.selectedCursorState = state;
+		return this;
+	}
+
+	/** The selected sprite, or null while the pointer responds automatically. */
+	get cursorState(): string | null {
+		return this.selectedCursorState ?? null;
 	}
 
 	async load(id: string, camera?: ZylemCamera | CameraWrapper | null, rendererManager?: RendererManager | null) {

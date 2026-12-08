@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { GameInputConfigSchema } from './input-config';
 
 /** RGB(A) color as a CSS string or numeric hex. */
 export const ColorJsonSchema = Type.Union([Type.String(), Type.Number()], {
@@ -123,6 +124,7 @@ export const AmbientOcclusionSchema = Type.Union(
  */
 export const StageConfigJsonSchema = Type.Object(
 	{
+		input: Type.Optional(GameInputConfigSchema),
 		inputs: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String()))),
 		backgroundColor: Type.Optional(ColorJsonSchema),
 		background: Type.Optional(StageBackgroundSchema),

@@ -6,6 +6,7 @@ import { entityThumbnailCache } from '../debug/entity-thumbnail';
 import { Game } from './game';
 import { UpdateContext, SetupContext, DestroyContext } from '../core/base-node-life-cycle';
 import { InputManager } from '../input/input-manager';
+import { SpriteCursor } from '../input/sprite-cursor';
 import { mergeInputConfigs } from '../input/input-presets';
 import { Timer } from '../core/three-addons/Timer';
 import { ZylemCamera } from '~/lib/camera/zylem-camera';
@@ -80,6 +81,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 	timer: Timer;
 	inputManager: InputManager;
+	private spriteCursor?: SpriteCursor;
 
 	wrapperRef: Game<TGlobals>;
 	globalInputConfig: GameInputConfig | undefined;
@@ -512,9 +514,20 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	applyInputConfig(stage: Stage): void {
 		const merged = mergeInputConfigs(
 			this.globalInputConfig ?? {},
+			stage.wrappedStage?.state?.input ?? {},
 			stage.inputConfig ?? {},
 		);
 		this.inputManager.configure(merged, this.stageCover !== null);
+		if (merged.cursor !== undefined && this.gameCanvas && this.spriteCursor?.canvas !== this.gameCanvas.canvas) {
+			this.spriteCursor?.dispose();
+			this.spriteCursor = new SpriteCursor(this.gameCanvas.canvas, this.gameCanvas.getOverlayContainer());
+		}
+		if (this.spriteCursor) {
+			const pointer = stage.wrappedStage?.pointerDelegate;
+			if (this.spriteCursor.position) pointer?.setPointerPosition(this.spriteCursor.position);
+			this.spriteCursor.setState(stage.cursorState, pointer?.isHovering ?? false);
+			this.spriteCursor.configure(merged.cursor ?? false);
+		}
 	}
 
 	/**
@@ -536,6 +549,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	}
 
 	private unloadStage(current: Stage) {
+		this.spriteCursor?.configure(false);
 		this.clearEntityThumbnailWiring();
 		entityThumbnailCache.clear();
 
@@ -707,6 +721,8 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		this.rendererObserver.dispose();
 
 		this.inputManager.dispose();
+		this.spriteCursor?.dispose();
+		this.spriteCursor = undefined;
 
 		// Dispose the shared renderer manager
 		if (this.rendererManager) {
@@ -735,6 +751,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		const currentStage = this.currentStage();
 		if (!currentStage) return;
 		currentStage.wrappedStage!.outOfLoop();
+		this.spriteCursor?.setState(currentStage.cursorState, currentStage.wrappedStage!.pointerDelegate.isHovering);
 	}
 
 	getStage(id: string) {
