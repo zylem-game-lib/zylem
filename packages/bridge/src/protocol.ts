@@ -9,7 +9,13 @@ import type {
 import type { BrushPlane, BrushSurface } from './level/brush';
 import type { BrushElementKind } from './level/brush-edit';
 import type { TerrainBrush, TerrainBrushSettings, TerrainPlane } from './level/terrain';
-import type { LevelTilemap } from './level/tilemap';
+import type {
+	LevelTilemap,
+	TileBrushSettings,
+	TileCellPatch,
+	TileCollision,
+	TilePoint,
+} from './level/tilemap';
 import type { BrushFootprint, BrushFrame, BrushShape } from './level/brush-shapes';
 
 /**
@@ -66,6 +72,13 @@ export type BridgeDebugTool =
 	| 'terrain-raise'
 	| 'terrain-lower'
 	| 'terrain-tag'
+	| 'tile-paint'
+	| 'tile-erase'
+	| 'tile-eyedropper'
+	| 'tile-fill'
+	| 'collision-box'
+	| 'collision-polygon'
+	| 'collision-vertex'
 	| 'none';
 
 /** Display / runtime configuration of the running game. */
@@ -546,6 +559,14 @@ export interface LevelSyncPayload {
 	/** What the paint tool puts on a face. `null` or absent takes the texture off. */
 	paintSurface?: BrushSurface | null;
 	terrainBrush?: TerrainBrushSettings;
+	/** Active 2D tile brush settings when editing a tilemap document. */
+	tileBrush?: TileBrushSettings;
+	/** Show edit-time collision wireframes for tilemap tiles and map collision shapes. */
+	showTileCollision?: boolean;
+	/** Currently selected `tilemap.collision` shape id. */
+	selectedCollisionId?: string | null;
+	/** Currently selected vertex index on `selectedCollisionId`. */
+	selectedCollisionVertex?: number | null;
 	/**
 	 * Whether the level tools take the pointer. Absent means on. Off shows the
 	 * preview and lets Select pick it; every other tool leaves the press to
@@ -590,7 +611,17 @@ export type LevelGesture =
 	/** Drop these elements' vertices and rebuild each solid. */
 	| { kind: 'element-delete'; elements: LevelElementRef[] }
 	/** Paint these faces with one surface, or take their textures off with `null`. */
-	| { kind: 'paint'; faces: LevelElementRef[]; surface: BrushSurface | null };
+	| { kind: 'paint'; faces: LevelElementRef[]; surface: BrushSurface | null }
+	/** Paint, erase, or flood-fill tile cells on a tilemap layer. */
+	| { kind: 'tile-paint'; layerIndex: number; cells: TileCellPatch[] }
+	/** Pick a tile GID and flip state from a tilemap layer cell. */
+	| { kind: 'tile-eyedropper'; layerIndex: number; col: number; row: number }
+	/** Add a convex polygon or rectangle to `tilemap.collision`. */
+	| { kind: 'collision-add'; shape: TileCollision }
+	/** Replace points (and optional one-way flag) of an existing `tilemap.collision` shape. */
+	| { kind: 'collision-update'; id: string; points: TilePoint[]; oneWay?: boolean }
+	/** Remove a `tilemap.collision` shape by id. */
+	| { kind: 'collision-delete'; id: string };
 
 /** A click in the level preview. Not an undo step. */
 export interface LevelSelectPayload {
@@ -617,6 +648,7 @@ export const GAME_CAMERA_ID = 'game';
  * locked perspective camera. `free` is the perspective orbit camera.
  */
 export const EDITOR_CAMERAS = {
+	front: 'editor:front',
 	side: 'editor:side',
 	left: 'editor:left',
 	top: 'editor:top',

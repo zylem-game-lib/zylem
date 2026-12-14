@@ -66,8 +66,9 @@ export function cleanVec(value: BrushVec3): BrushVec3 {
 	return { x: cleanNumber(value.x), y: cleanNumber(value.y), z: cleanNumber(value.z) };
 }
 
-/** Top and bottom draw on XZ. Left and right (the original side camera) draw on YZ. */
+/** Top and bottom draw on XZ. Left and right (the original side camera) draw on YZ. Front draws on XY. */
 export function drawViewForCamera(cameraId: string | null): DrawView | null {
+	if (cameraId === EDITOR_CAMERAS.front) return 'front';
 	if (cameraId === EDITOR_CAMERAS.top || cameraId === EDITOR_CAMERAS.bottom) return 'top';
 	if (cameraId === EDITOR_CAMERAS.side || cameraId === EDITOR_CAMERAS.left) return 'side';
 	return null;

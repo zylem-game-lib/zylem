@@ -67,6 +67,7 @@ const TOP_UP = new Vector3(0, 0, -1);
 const BOTTOM_UP = new Vector3(0, 0, 1);
 
 const EDITOR_VIEWS: EditorViewSpec[] = [
+	orthographicView(EDITOR_CAMERAS.front, Perspectives.Fixed2D, new Vector3(0, 0, 1), WORLD_UP),
 	orthographicView(EDITOR_CAMERAS.left, Perspectives.Fixed2D, new Vector3(-1, 0, 0), WORLD_UP),
 	orthographicView(EDITOR_CAMERAS.side, Perspectives.Fixed2D, new Vector3(1, 0, 0), WORLD_UP),
 	orthographicView(EDITOR_CAMERAS.top, Perspectives.TopDown, new Vector3(0, 1, 0), TOP_UP),
@@ -672,6 +673,22 @@ export class CameraManager implements EditorCameraHost {
 
 		const source = game.camera;
 		source.updateMatrixWorld(true);
+		if (id === EDITOR_CAMERAS.front && source instanceof OrthographicCamera) {
+			const height = Math.abs(source.top - source.bottom) / Math.max(source.zoom, 1e-4);
+			const lookAt = new Vector3(source.position.x, source.position.y, 0);
+			const position = new Vector3(
+				source.position.x,
+				source.position.y,
+				Math.max(Math.abs(source.position.z), 12),
+			);
+			view.camera.up.copy(spec.up(source.up));
+			view.camera.position.copy(position);
+			view.camera.lookAt(lookAt);
+			view.camera.updateMatrixWorld(true);
+			view.applyOrthographicFrame(height, spec.near ?? 0.1, spec.far ?? 2000);
+			view.replaceOrbitPose(position, lookAt);
+			return true;
+		}
 		const framing = captureFraming(source);
 		const picture = pictureSize(source, framing.distance);
 		const boxes = boxesWithinFitLimit(this._entityBounds?.() ?? [], picture);

@@ -449,9 +449,18 @@ export class StageDebugDelegate {
 		const scene = this.stage.scene?.scene;
 		if (!scene) return;
 		this.grid.addTo(scene);
-		this.grid.setIncrement(getSnapSettings().translate);
+		const tileGrid = this.levelSession.tilemapGrid;
 		const draw = this.levelSession.drawPlane;
-		this.grid.setPlane(draw?.frame ?? null, draw?.focus);
+		if (draw) {
+			this.grid.setIncrement(getSnapSettings().translate);
+			this.grid.setPlane(draw.frame, draw.focus);
+		} else if (tileGrid) {
+			this.grid.setIncrement(tileGrid.step);
+			this.grid.setPlane(tileGrid.frame, tileGrid.focus);
+		} else {
+			this.grid.setIncrement(getSnapSettings().translate);
+			this.grid.setPlane(null);
+		}
 		// The Show grid toggle, including while a level is being edited.
 		this.grid.setVisible(debugState.gridVisible);
 	}
@@ -1279,6 +1288,11 @@ export class StageDebugDelegate {
 		// Capture phase on the window, ahead of the editor's own Escape, which
 		// would also disarm the tool. Only while a level gesture is under way.
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Enter' && this.levelSession.commitGesture()) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				return;
+			}
 			if (e.key !== 'Escape' || !this.levelSession.hasGesture) return;
 			e.preventDefault();
 			e.stopImmediatePropagation();

@@ -54,24 +54,18 @@ function shapeCollider(shape: TileCollision, scale: number): SimulationColliderD
 	return { shape: { type: 'convexHull', vertices } };
 }
 
-/** Build compound static bodies by chunk. Full cells merge within each tile layer. */
-export function tilemapCollision(map: LevelTilemap): SimulationColliderDefinition[][] {
-	const groups = new Map<string, SimulationColliderDefinition[]>();
-	const add = (key: string, shape: TileCollision) => {
-		let group = groups.get(key);
-		if (!group) groups.set(key, (group = []));
-		group.push(shapeCollider(shape, map.pixelsPerUnit));
-	};
-	for (const shape of map.collision) {
-		const first = shape.points[0]!;
-		add(chunkKey(first.x / map.tileWidth, first.y / map.tileHeight), shape);
-	}
+/** Merged per-tile collision shapes from tile layers (excluding `map.collision`), in map pixels. */
+export function tileLayerCollisionShapes(
+	map: LevelTilemap
+): Array<{ chunk: string; shape: TileCollision }> {
+	const result: Array<{ chunk: string; shape: TileCollision }> = [];
 	for (const layer of map.layers) {
 		const full = new Uint8Array(layer.cells.length);
 		for (let i = 0; i < layer.cells.length; i++) {
 			const cell = layer.cells[i]!;
 			if (!cell) continue;
-			const atlas = atlasFor(map.atlases, cell)!;
+			const atlas = atlasFor(map.atlases, cell);
+			if (!atlas) continue;
 			const spec = atlas.collision[(cell & 0x0fffffff) - atlas.firstGid];
 			if (!spec) continue;
 			const col = i % layer.width,
@@ -92,9 +86,12 @@ export function tilemapCollision(map: LevelTilemap): SimulationColliderDefinitio
 				? [{ points: rectangle(atlas.width, atlas.height), oneWay: spec.full === 'oneWay' }]
 				: (spec.shapes ?? []);
 			for (const shape of shapes)
-				add(chunkKey(col, row), {
-					oneWay: shape.oneWay,
-					points: shape.points.map((point) => cellPoint(point, atlas, cell, left, bottom)),
+				result.push({
+					chunk: chunkKey(col, row),
+					shape: {
+						oneWay: shape.oneWay,
+						points: shape.points.map((point) => cellPoint(point, atlas, cell, left, bottom)),
+					},
 				});
 		}
 		for (let i = 0; i < full.length; i++) {
@@ -117,8 +114,31 @@ export function tilemapCollision(map: LevelTilemap): SimulationColliderDefinitio
 				x: layer.offset.x + col * map.tileWidth + p.x,
 				y: layer.offset.y + row * map.tileHeight + p.y,
 			}));
-			add(chunkKey(col, row), { points, oneWay: kind === 2 });
+			result.push({
+				chunk: chunkKey(col, row),
+				shape: { points, oneWay: kind === 2 },
+			});
 		}
+	}
+	return result;
+}
+
+/** Build compound static bodies by chunk. Full cells merge within each tile layer. */
+export function tilemapCollision(map: LevelTilemap): SimulationColliderDefinition[][] {
+	const groups = new Map<string, SimulationColliderDefinition[]>();
+	const add = (key: string, shape: TileCollision) => {
+		if (shape.points.length < 3) return;
+		let group = groups.get(key);
+		if (!group) groups.set(key, (group = []));
+		group.push(shapeCollider(shape, map.pixelsPerUnit));
+	};
+	for (const shape of map.collision) {
+		const first = shape.points[0];
+		if (!first) continue;
+		add(chunkKey(first.x / map.tileWidth, first.y / map.tileHeight), shape);
+	}
+	for (const { chunk, shape } of tileLayerCollisionShapes(map)) {
+		add(chunk, shape);
 	}
 	return [...groups.values()];
 }
@@ -147,7 +167,8 @@ function layerBatches(map: LevelTilemap, layer: LevelTileLayer): Batch[] {
 		if (map.renderOrder.endsWith('up')) row = layer.height - 1 - row;
 		const cell = layer.cells[row * layer.width + col]!;
 		if (!cell) continue;
-		const atlas = atlasFor(map.atlases, cell)!;
+		const atlas = atlasFor(map.atlases, cell);
+		if (!atlas) continue;
 		const key = chunkKey(col, row) + ':' + atlas.firstGid;
 		let batch = overlaps
 			? lastKey === key
@@ -177,12 +198,69 @@ function layerBatches(map: LevelTilemap, layer: LevelTileLayer): Batch[] {
 	return batches;
 }
 
-/** One sampler per used sheet, independent of other uses of the cached texture. */
-export async function buildTilemapVisual(
-	map: LevelTilemap
-): Promise<{ root: Group; dispose(): void }> {
+export interface TilemapVisual {
+	root: Group;
+	textures: Map<string, Texture>;
+	dispose(keepTextures?: boolean): void;
+}
+
+function assembleVisual(
+	layers: Array<{ layer: LevelTileLayer; batches: Batch[] }>,
+	textures: Map<string, Texture>
+): TilemapVisual {
 	const root = new Group();
 	root.name = 'level-tilemap';
+	const materials = new Set<MeshBasicMaterial>();
+	const geometries: BufferGeometry[] = [];
+	const dispose = (keepTextures = false) => {
+		root.removeFromParent();
+		for (const geometry of geometries) geometry.dispose();
+		for (const material of materials) material.dispose();
+		if (!keepTextures) {
+			for (const texture of textures.values()) texture.dispose();
+		}
+	};
+	for (const { layer, batches } of layers) {
+		const byImage = new Map<string, MeshBasicMaterial>();
+		for (const [i, batch] of batches.entries()) {
+			const image = batch.atlas.image;
+			let material = byImage.get(image);
+			if (!material) {
+				// Foreground tiles paint over the full depth of a gameplay actor.
+				material = new MeshBasicMaterial({
+					map: textures.get(image),
+					color: layer.tint,
+					opacity: layer.opacity,
+					side: DoubleSide,
+					transparent: true,
+					depthTest: layer.order <= 0,
+					depthWrite: false,
+					toneMapped: false,
+				});
+				material.forceSinglePass = true;
+				materials.add(material);
+				byImage.set(image, material);
+			}
+			const geometry = new BufferGeometry();
+			geometries.push(geometry);
+			geometry.setAttribute('position', new Float32BufferAttribute(batch.position, 3));
+			geometry.setAttribute('uv', new Float32BufferAttribute(batch.uv, 2));
+			geometry.setIndex(batch.indices);
+			const mesh = new Mesh(geometry, material);
+			mesh.name = layer.name;
+			mesh.renderOrder = layer.order + i / (batches.length + 1);
+			mesh.position.z = layer.order * 0.001;
+			root.add(mesh);
+		}
+	}
+	return { root, textures, dispose };
+}
+
+/** One sampler per used sheet, optionally reusing already-prepared samplers to avoid flicker during tile edits. */
+export async function buildTilemapVisual(
+	map: LevelTilemap,
+	reuseTextures?: ReadonlyMap<string, Texture>
+): Promise<TilemapVisual> {
 	const layers = map.layers
 		.filter((layer) => layer.visible && layer.opacity > 0)
 		.map((layer) => ({ layer, batches: layerBatches(map, layer) }));
@@ -191,17 +269,19 @@ export async function buildTilemapVisual(
 		for (const { atlas } of batches) images.set(atlas.image, layer.name);
 	}
 	const textures = new Map<string, Texture>();
-	const materials = new Set<MeshBasicMaterial>();
-	const geometries: BufferGeometry[] = [];
-	const dispose = () => {
-		root.removeFromParent();
-		for (const geometry of geometries) geometry.dispose();
-		for (const material of materials) material.dispose();
-		for (const texture of textures.values()) texture.dispose();
-	};
+	const newlyCreated: Texture[] = [];
+	const missing: Array<[string, string]> = [];
+	for (const [url, layer] of images) {
+		const cached = reuseTextures?.get(url);
+		if (cached) textures.set(url, cached);
+		else missing.push([url, layer]);
+	}
+	if (missing.length === 0) {
+		return assembleVisual(layers, textures);
+	}
 	try {
 		const sources = await Promise.all(
-			[...images].map(async ([url, layer]) => {
+			missing.map(async ([url, layer]) => {
 				try {
 					return [url, await assetManager.loadTexture(url)] as const;
 				} catch (cause) {
@@ -217,43 +297,11 @@ export async function buildTilemapVisual(
 			texture.generateMipmaps = false;
 			texture.needsUpdate = true;
 			textures.set(url, texture);
+			newlyCreated.push(texture);
 		}
-		for (const { layer, batches } of layers) {
-			const byImage = new Map<string, MeshBasicMaterial>();
-			for (const [i, batch] of batches.entries()) {
-				const image = batch.atlas.image;
-				let material = byImage.get(image);
-				if (!material) {
-					// Foreground tiles paint over the full depth of a gameplay actor.
-					material = new MeshBasicMaterial({
-						map: textures.get(image),
-						color: layer.tint,
-						opacity: layer.opacity,
-						side: DoubleSide,
-						transparent: true,
-						depthTest: layer.order <= 0,
-						depthWrite: false,
-						toneMapped: false,
-					});
-					material.forceSinglePass = true;
-					materials.add(material);
-					byImage.set(image, material);
-				}
-				const geometry = new BufferGeometry();
-				geometries.push(geometry);
-				geometry.setAttribute('position', new Float32BufferAttribute(batch.position, 3));
-				geometry.setAttribute('uv', new Float32BufferAttribute(batch.uv, 2));
-				geometry.setIndex(batch.indices);
-				const mesh = new Mesh(geometry, material);
-				mesh.name = layer.name;
-				mesh.renderOrder = layer.order + i / (batches.length + 1);
-				mesh.position.z = layer.order * 0.001;
-				root.add(mesh);
-			}
-		}
-		return { root, dispose };
+		return assembleVisual(layers, textures);
 	} catch (error) {
-		dispose();
+		for (const texture of newlyCreated) texture.dispose();
 		throw error;
 	}
 }

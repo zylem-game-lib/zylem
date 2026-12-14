@@ -6,6 +6,7 @@
 export const GAME_CAMERA_ID = 'game';
 
 export const EDITOR_CAMERAS = {
+	front: 'editor:front',
 	side: 'editor:side',
 	left: 'editor:left',
 	top: 'editor:top',

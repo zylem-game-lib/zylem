@@ -111,7 +111,8 @@ import {
 import type { SimulationColliderDefinition } from '@zylem/behaviors/core';
 import type { EntityPlacement } from '@zylem/bridge';
 import { EMPTY_LEVEL_READY, LevelReadiness } from './level-readiness';
-import { buildTilemapVisual, tilemapCollision } from './tilemap-play';
+import { buildTilemapVisual, tilemapCollision, type TilemapVisual } from './tilemap-play';
+import { isTilemapTool, TilemapSession } from './tilemap-session';
 import { TerrainStroke } from './terrain-stroke';
 
 export interface LevelZoneSpawn {
@@ -187,7 +188,7 @@ interface LivePlacement {
 interface MountedTilemap {
 	key: string;
 	bodies: unknown[];
-	visual?: Awaited<ReturnType<typeof buildTilemapVisual>>;
+	visual?: TilemapVisual;
 	ready: Promise<void>;
 }
 
@@ -327,6 +328,7 @@ export class LevelSession {
 	private hasStageLevel = false;
 	private request?: LevelReadiness;
 	private tiles?: MountedTilemap;
+	private tilemapSession: TilemapSession;
 
 	whenReady(): Promise<void> {
 		return this.request?.promise ?? EMPTY_LEVEL_READY;
@@ -336,6 +338,15 @@ export class LevelSession {
 		this.root.name = 'level-preview';
 		this.tools.name = 'level-tools';
 		this.tools.add(this.gizmo.root);
+		this.tilemapSession = new TilemapSession(this.tools, {
+			camera: () => host.camera(),
+			viewport: () => host.viewport(),
+			snapStep: () => this.snapStep(),
+			publishGesture: (gesture) => host.publishGesture(gesture),
+			publishNotice: (message) => host.publishNotice(message),
+			publishSelectCollision: (id) =>
+				host.publishSelect(selectPayload(id, undefined, false, false)),
+		});
 		this.picker = new LevelPicker(this.solids, this.objects, {
 			camera: () => host.camera(),
 			viewport: () => host.viewport(),
@@ -417,14 +428,41 @@ export class LevelSession {
 		this.host.publishSelect(selectPayload(null, undefined, false, false));
 	}
 
-	/** A draw, clip points, a drag, or a paint stroke under way. Escape cancels it. */
+	/** A draw, clip points, a drag, a tilemap action, or a paint stroke under way. Escape cancels it. */
 	get hasGesture(): boolean {
 		return (
 			this.drawTool.phase !== 'idle' ||
 			this.clipTool.active ||
 			this.gizmo.isDragging ||
+			this.tilemapSession.hasGesture ||
 			(this.held !== null && this.held.kind !== 'press')
 		);
+	}
+
+	/** Commit a multi-click gesture (such as a tilemap collision polygon) on Enter. */
+	commitGesture(): boolean {
+		if (!this.payload) return false;
+		return this.tilemapSession.commitPolygon(this.payload);
+	}
+
+	/** XY grid plane & cell step when editing a 2D tilemap. */
+	get tilemapGrid(): { frame: BrushFrame; focus: BrushVec3; step: number } | null {
+		const map = this.payload?.document.tilemap;
+		if (!map || !this.isEditing) return null;
+		const layer = map.layers[0];
+		const step = map.tileWidth / Math.max(map.pixelsPerUnit, 1);
+		const width = ((layer?.width ?? 16) * map.tileWidth) / Math.max(map.pixelsPerUnit, 1);
+		const height = ((layer?.height ?? 12) * map.tileHeight) / Math.max(map.pixelsPerUnit, 1);
+		return {
+			frame: {
+				origin: { x: 0, y: 0, z: 0 },
+				u: { x: 1, y: 0, z: 0 },
+				v: { x: 0, y: 1, z: 0 },
+				normal: { x: 0, y: 0, z: 1 },
+			},
+			focus: { x: width / 2, y: -height / 2, z: 0 },
+			step,
+		};
 	}
 
 	/** The plane a draw is on and where it started, for the construction grid. */
@@ -508,6 +546,7 @@ export class LevelSession {
 	/** Drop the gesture in progress without publishing anything. */
 	cancelGesture(): void {
 		this.cancelHeld();
+		this.tilemapSession.cancelGesture();
 		this.drawTool.cancel();
 		this.clipTool.cancel();
 		this.clipCursor = null;
@@ -534,7 +573,12 @@ export class LevelSession {
 			return true;
 		}
 
-		switch (getDebugTool()) {
+		const tool = getDebugTool();
+		if (this.payload?.document.tilemap && isTilemapTool(tool)) {
+			return this.tilemapSession.pointerDown(tool, ray, this.payload, input);
+		}
+
+		switch (tool) {
 			case 'select':
 				return this.pressSelect(ray, input);
 			case 'shear':
@@ -588,8 +632,12 @@ export class LevelSession {
 	}
 
 	pointerMove(ray: GizmoRay, input: LevelPointerInput = {}): void {
+		if (!this.isEditing) return;
+		if (this.payload?.document.tilemap && this.tilemapSession.pointerMove(getDebugTool(), ray, this.payload)) {
+			return;
+		}
 		const held = this.held;
-		if (!held || !this.isEditing) return;
+		if (!held) return;
 		if (held.kind === 'terrain') {
 			this.moveTerrain(ray, held);
 			return;
@@ -648,6 +696,13 @@ export class LevelSession {
 		}
 
 		const tool = getDebugTool();
+		if (this.payload?.document.tilemap && isTilemapTool(tool)) {
+			this.setHover(null);
+			this.guideSlot.clear();
+			this.tilemapSession.pointerHover(tool, ray, this.payload);
+			return;
+		}
+		this.tilemapSession.clearHover();
 		if (tool === 'terrain-plane') {
 			this.setHover(null);
 			const point = this.terrainPlacement(ray);
@@ -719,6 +774,9 @@ export class LevelSession {
 	}
 
 	pointerUp(ray: GizmoRay): void {
+		if (this.payload?.document.tilemap && this.tilemapSession.pointerUp(ray, this.payload)) {
+			return;
+		}
 		const held = this.held;
 		this.held = null;
 		if (!held) return;
@@ -766,6 +824,10 @@ export class LevelSession {
 	}
 
 	pointerCancel(ray: GizmoRay): void {
+		if (this.tilemapSession.hasGesture) {
+			this.tilemapSession.cancelGesture();
+			return;
+		}
 		if (this.held?.kind === 'terrain') this.cancelGesture();
 		else this.pointerUp(ray);
 	}
@@ -1300,7 +1362,12 @@ export class LevelSession {
 		}
 		const key = JSON.stringify(map);
 		if (this.tiles?.key === key) return this.tiles.ready;
-		this.clearTiles();
+		const previous = this.tiles;
+		const previousVisual = previous?.visual;
+		const previousTextures = previousVisual?.textures;
+		if (previous) {
+			for (const handle of previous.bodies) this.host.despawnBody(handle);
+		}
 		const tiles: MountedTilemap = { key, bodies: [], ready: EMPTY_LEVEL_READY };
 		this.tiles = tiles;
 		if (this.host.spawnTileBody) {
@@ -1310,8 +1377,19 @@ export class LevelSession {
 				tiles.bodies.push(body);
 			}
 		}
-		tiles.ready = buildTilemapVisual(map).then(visual => {
-			if (this.tiles !== tiles) { visual.dispose(); return; }
+		tiles.ready = buildTilemapVisual(map, previousTextures).then((visual) => {
+			if (this.tiles !== tiles) {
+				visual.dispose(true);
+				return;
+			}
+			// Dispose previous geometry/materials while keeping any reused sampler textures alive.
+			if (previousVisual) {
+				const reused = new Set(visual.textures.values());
+				previousVisual.dispose(true);
+				for (const texture of previousVisual.textures.values()) {
+					if (!reused.has(texture)) texture.dispose();
+				}
+			}
 			tiles.visual = visual;
 			this.root.add(visual.root);
 		});
@@ -1440,6 +1518,15 @@ export class LevelSession {
 				this.root.add(marker);
 				this.objects.set(entity.id, marker);
 			}
+		}
+
+		if (editing && payload.document.tilemap) {
+			const overlay = this.tilemapSession.buildCollisionOverlay(
+				payload,
+				getDebugTool(),
+				this.objects
+			);
+			if (overlay) this.root.add(overlay);
 		}
 	}
 

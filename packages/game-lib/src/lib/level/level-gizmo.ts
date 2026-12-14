@@ -15,6 +15,9 @@ import {
 	moveElements,
 	rotateBrush,
 	scaleBrush,
+	tileCollisionBounds,
+	tileCollisionId,
+	tilePixelToWorld,
 	translateBrush,
 	type BridgePose,
 	type BrushPlane,
@@ -76,14 +79,23 @@ function centroid(points: readonly BrushVec3[]): BrushVec3 {
 	return { x: sum.x / points.length, y: sum.y / points.length, z: sum.z / points.length };
 }
 
-/** A doodad's or entity's pose in the document. */
+/** A doodad's, entity's, or tilemap collision shape's pose in the document. */
 export function documentPose(document: LevelDocument, id: string): BridgePose | null {
-	return (
+	const direct =
 		document.terrain?.find((plane) => plane.id === id)?.pose ??
 		document.doodads.find((doodad) => doodad.id === id)?.pose ??
-		document.entities.find((entity) => entity.id === id)?.pose ??
-		null
-	);
+		document.entities.find((entity) => entity.id === id)?.pose;
+	if (direct) return direct;
+	const map = document.tilemap;
+	if (!map) return null;
+	const shapeIndex = map.collision.findIndex((shape, idx) => tileCollisionId(shape, idx) === id);
+	if (shapeIndex < 0) return null;
+	const bounds = tileCollisionBounds(map.collision[shapeIndex]!);
+	const center = tilePixelToWorld(map, {
+		x: (bounds.minX + bounds.maxX) / 2,
+		y: (bounds.minY + bounds.maxY) / 2,
+	});
+	return { position: center };
 }
 
 /** A document pose with every part filled in: a quaternion for rotation, and unit scale when absent. */

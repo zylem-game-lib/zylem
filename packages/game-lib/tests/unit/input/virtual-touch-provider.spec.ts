@@ -106,6 +106,29 @@ describe('VirtualTouchProvider', () => {
 		expect(host.querySelector('[data-zylem-touch-root="true"]')).toBeNull();
 	});
 
+	it('delivers a quick tap once even when it ends before the next input poll', () => {
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const provider = new VirtualTouchProvider({ enabled: true, joysticks: false }, host);
+		const button = host.querySelector('[data-zylem-touch-button="A"]') as HTMLElement;
+		const tap = (end: 'pointerup' | 'pointercancel') => {
+			button.dispatchEvent(createPointerEvent('pointerdown', { pointerId: 1 }));
+			window.dispatchEvent(createPointerEvent(end, { pointerId: 1 }));
+		};
+
+		tap('pointerup');
+		expect(provider.getInput(1 / 60).buttons?.A.pressed).toBe(true);
+		// Even consecutive taps have separate press edges.
+		tap('pointerup');
+		expect(provider.getInput(1 / 60).buttons?.A.pressed).toBe(true);
+		const idle = provider.getInput(1 / 60);
+		expect(idle.buttons?.A.pressed).toBe(false);
+		expect(idle.buttons?.A.released).toBe(true);
+		tap('pointercancel');
+		expect(provider.getInput(1 / 60).buttons?.A.pressed).toBe(false);
+		provider.dispose();
+	});
+
 	it('tracks touch buttons and ignores mouse pointers', () => {
 		const host = document.createElement('div');
 		document.body.appendChild(host);

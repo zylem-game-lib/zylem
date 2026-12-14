@@ -35,6 +35,7 @@ interface ButtonRuntime {
 	element: HTMLButtonElement;
 	content: HTMLDivElement;
 	pointerId: number | null;
+	pendingPress: boolean;
 }
 
 interface JoystickRuntime {
@@ -158,6 +159,7 @@ export class VirtualTouchProvider implements InputProvider {
 		for (const button of this.buttons.values()) {
 			if (button.pointerId === event.pointerId) {
 				this.consumeEvent(event);
+				if (event.type === 'pointercancel') button.pendingPress = false;
 				this.releaseButton(button);
 			}
 		}
@@ -172,6 +174,7 @@ export class VirtualTouchProvider implements InputProvider {
 
 	private readonly onWindowBlur = () => {
 		for (const button of this.buttons.values()) {
+			button.pendingPress = false;
 			this.releaseButton(button);
 		}
 		for (const joystick of this.joysticks.values()) {
@@ -199,7 +202,10 @@ export class VirtualTouchProvider implements InputProvider {
 		const input: Partial<InputGamepad> = {};
 
 		for (const button of this.buttons.values()) {
-			const state = this.handleButtonState(`button:${button.slot}`, button.pointerId !== null, delta);
+			// A tap can begin and end between two simulation ticks.
+			const state = this.handleButtonState(`button:${button.slot}`, button.pointerId !== null || button.pendingPress, delta);
+			if (button.pendingPress) state.pressed = true;
+			button.pendingPress = false;
 			this.assignButtonState(input, this.resolveButtonTarget(button.slot), state);
 		}
 
@@ -420,6 +426,7 @@ export class VirtualTouchProvider implements InputProvider {
 			if (!runtime || runtime.pointerId !== null) return;
 			this.consumeEvent(event);
 			runtime.pointerId = event.pointerId;
+			runtime.pendingPress = true;
 			this.updateButtonVisual(runtime, true);
 		});
 
@@ -429,6 +436,7 @@ export class VirtualTouchProvider implements InputProvider {
 			element: button,
 			content,
 			pointerId: null,
+			pendingPress: false,
 		};
 		this.buttons.set(slot, runtime);
 
