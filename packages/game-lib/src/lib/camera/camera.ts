@@ -276,6 +276,7 @@ export function createCamera(options: CameraOptions): CameraWrapper {
 	// Reconfigure the perspective with user-specified options (position, zoom, etc.)
 	// so the pipeline produces the correct base pose from the first frame.
 	if (perspType === 'fixed-2d' || perspType === 'flat-2d') {
+		zylemCamera.frustumSize = frustumSize;
 		zylemCamera.applyPerspective(
 			perspType,
 			createPerspective(perspType, { position: options.position, zoom: frustumSize, ...options.perspectiveOptions })

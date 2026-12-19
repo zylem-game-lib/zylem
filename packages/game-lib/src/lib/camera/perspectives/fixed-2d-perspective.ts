@@ -12,10 +12,10 @@ export interface Fixed2DOptions {
 	zoom?: number;
 }
 
-const DEFAULTS: Required<Fixed2DOptions> = {
+const DEFAULTS = {
 	position: { x: 0, y: 0, z: 10 },
 	zoom: 10,
-};
+} as const;
 
 /**
  * Fixed 2D perspective.
@@ -34,6 +34,9 @@ export class Fixed2DPerspective implements CameraPerspective {
 
 	constructor(options?: Fixed2DOptions) {
 		const pos = toThreeVector3(options?.position, DEFAULTS.position);
+		if (pos.z === 0) {
+			pos.z = DEFAULTS.position.z;
+		}
 		this.opts = {
 			zoom: options?.zoom ?? DEFAULTS.zoom,
 			position: pos,
@@ -43,7 +46,7 @@ export class Fixed2DPerspective implements CameraPerspective {
 				position: new Vector3(pos.x, pos.y, pos.z),
 				rotation: new Quaternion(),
 				zoom: this.opts.zoom,
-				near: 1,
+				near: 0.1,
 				far: 1000,
 				lookAt: new Vector3(pos.x, pos.y, 0),
 			},
@@ -51,7 +54,7 @@ export class Fixed2DPerspective implements CameraPerspective {
 				position: new Vector3(pos.x, pos.y, pos.z),
 				rotation: new Quaternion(),
 				zoom: this.opts.zoom,
-				near: 1,
+				near: 0.1,
 				far: 1000,
 				lookAt: new Vector3(pos.x, pos.y, 0),
 			},

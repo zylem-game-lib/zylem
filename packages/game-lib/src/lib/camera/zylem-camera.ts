@@ -494,7 +494,10 @@ export class ZylemCamera {
 	 * Directly set the camera position.
 	 */
 	move(position: Vector3): void {
-		if (this._perspective === Perspectives.Flat2D || this._perspective === Perspectives.Fixed2D) {
+		if (
+			(this._perspective === Perspectives.Flat2D || this._perspective === Perspectives.Fixed2D) &&
+			position.z > 0
+		) {
 			this.frustumSize = position.z;
 		}
 		this.camera.position.set(position.x, position.y, position.z);
@@ -637,6 +640,7 @@ export class ZylemCamera {
 			if (pose.zoom != null) {
 				const aspect = this.screenResolution.x / this.screenResolution.y;
 				const size = pose.zoom;
+				this.frustumSize = size;
 				this.camera.left = -size * aspect / 2;
 				this.camera.right = size * aspect / 2;
 				this.camera.top = size / 2;
@@ -718,7 +722,7 @@ export class ZylemCamera {
 			this.frustumSize * aspectRatio / 2,
 			this.frustumSize / 2,
 			this.frustumSize / -2,
-			1, 1000
+			0.1, 1000
 		);
 	}
 }
