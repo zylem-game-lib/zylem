@@ -42,6 +42,7 @@ export class SimulationBody implements PhysicsRenderPoseProvider {
 		position: [0, 0, 0],
 		rotation: [0, 0, 0, 1],
 	};
+	private readonly vec3Scratch: [number, number, number] = [0, 0, 0];
 	private readonly renderScratch: StageRenderSlot = {
 		position: [0, 0, 0],
 		rotation: [0, 0, 0, 1],
@@ -94,6 +95,57 @@ export class SimulationBody implements PhysicsRenderPoseProvider {
 
 	// ─── Reads ───────────────────────────────────────────────────────────
 
+	readTranslation(out: PhysicsVector3): PhysicsVector3 {
+		const pose = this.simulation.getPose(this.handle, this.poseScratch);
+		if (!pose) {
+			out.x = 0; out.y = 0; out.z = 0;
+			return out;
+		}
+		out.x = pose.position[0];
+		out.y = pose.position[1];
+		out.z = pose.position[2];
+		return out;
+	}
+
+	readRotation(out: PhysicsQuaternion): PhysicsQuaternion {
+		const pose = this.simulation.getPose(this.handle, this.poseScratch);
+		if (!pose) {
+			out.x = 0; out.y = 0; out.z = 0; out.w = 1;
+			return out;
+		}
+		out.x = pose.rotation[0];
+		out.y = pose.rotation[1];
+		out.z = pose.rotation[2];
+		out.w = pose.rotation[3];
+		return out;
+	}
+
+	readLinvel(out: PhysicsVector3): PhysicsVector3 {
+		const vel = this.simulation.adapter?.getLinearVelocity
+			? this.simulation.adapter.getLinearVelocity(this.handle.slot, this.vec3Scratch)
+			: this.simulation.getLinearVelocity(this.handle);
+		if (!vel) {
+			out.x = 0; out.y = 0; out.z = 0;
+			return out;
+		}
+		out.x = vel[0];
+		out.y = vel[1];
+		out.z = vel[2];
+		return out;
+	}
+
+	readAngvel(out: PhysicsVector3): PhysicsVector3 {
+		const vel = this.simulation.adapter.getAngularVelocity(this.handle.slot, this.vec3Scratch);
+		if (!vel) {
+			out.x = 0; out.y = 0; out.z = 0;
+			return out;
+		}
+		out.x = vel[0];
+		out.y = vel[1];
+		out.z = vel[2];
+		return out;
+	}
+
 	translation(): PhysicsVector3 {
 		const pose = this.simulation.getPose(this.handle, this.poseScratch);
 		if (!pose) return { ...ZERO_VEC };
@@ -112,13 +164,15 @@ export class SimulationBody implements PhysicsRenderPoseProvider {
 	}
 
 	linvel(): PhysicsVector3 {
-		const vel = this.simulation.getLinearVelocity(this.handle);
+		const vel = this.simulation.adapter?.getLinearVelocity
+			? this.simulation.adapter.getLinearVelocity(this.handle.slot, this.vec3Scratch)
+			: this.simulation.getLinearVelocity(this.handle);
 		if (!vel) return { ...ZERO_VEC };
 		return { x: vel[0], y: vel[1], z: vel[2] };
 	}
 
 	angvel(): PhysicsVector3 {
-		const vel = this.simulation.adapter.getAngularVelocity(this.handle.slot);
+		const vel = this.simulation.adapter.getAngularVelocity(this.handle.slot, this.vec3Scratch);
 		if (!vel) return { ...ZERO_VEC };
 		return { x: vel[0], y: vel[1], z: vel[2] };
 	}
@@ -130,6 +184,11 @@ export class SimulationBody implements PhysicsRenderPoseProvider {
 		this.markPoseDiscontinuity();
 	}
 
+	setTranslationXYZ(x: number, y: number, z: number): void {
+		this.simulation.setPosition(this.handle, x, y, z);
+		this.markPoseDiscontinuity();
+	}
+
 	setRotation(rotation: PhysicsQuaternion, _wakeUp: boolean = true): void {
 		this.simulation.setRotation(this.handle, rotation.x, rotation.y, rotation.z, rotation.w);
 		this.markPoseDiscontinuity();
@@ -137,6 +196,10 @@ export class SimulationBody implements PhysicsRenderPoseProvider {
 
 	setLinvel(velocity: PhysicsVector3, _wakeUp: boolean = true): void {
 		this.simulation.setLinearVelocity(this.handle, velocity.x, velocity.y, velocity.z);
+	}
+
+	setLinvelXYZ(x: number, y: number, z: number): void {
+		this.simulation.setLinearVelocity(this.handle, x, y, z);
 	}
 
 	setAngvel(velocity: PhysicsVector3, _wakeUp: boolean = true): void {

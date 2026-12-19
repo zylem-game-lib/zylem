@@ -3,6 +3,13 @@ export interface ViewportSize {
 	height: number;
 }
 
+export type DeviceProfile = 'auto' | 'desktop' | 'mobile';
+
+export interface MobileProfileRuntime {
+	deviceProfile?: DeviceProfile;
+	viewportSize?: ViewportSize;
+}
+
 export interface MobileDetectionOptions {
 	viewportSize?: ViewportSize;
 	allowViewportOnly?: boolean;
@@ -28,5 +35,10 @@ export function isMobile(options: MobileDetectionOptions = {}) {
 		return isSmallViewport;
 	}
 
-	return isMobileAgent || ((isTouch || isCoarsePointer) && isSmallViewport);
+	// Touch-primary devices (phones and modern tablets like iPadOS where the UA
+	// reports Macintosh and the viewport can exceed 1024px) have both touch input
+	// and a coarse primary pointer, unlike fine-pointer touchscreen laptops.
+	const isTouchPrimary = isTouch && isCoarsePointer;
+
+	return isMobileAgent || isTouchPrimary || ((isTouch || isCoarsePointer) && isSmallViewport);
 }

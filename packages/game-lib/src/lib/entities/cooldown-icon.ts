@@ -38,8 +38,9 @@ import {
 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
 import {
+  anchorFractions,
   anchoredPoint,
-  placeOnViewport,
+  applyViewportPlacement,
   viewportRect,
   viewportSize,
   type ScreenAnchor,
@@ -362,21 +363,51 @@ export class ZylemCooldownIcon extends GameEntity<ZylemCooldownIconOptions> {
 
   private updateStickyTransform(): void {
     if (!this._sprite || !this._cameraRef) return;
-    const viewport = viewportSize(this._cameraRef);
-    const { point, size } = this.screenBox(viewport);
-    const placement = placeOnViewport({
-      camera: this._cameraRef.camera as PerspectiveCamera | OrthographicCamera,
-      viewport,
-      point,
-      pivot: ICON_PIVOT,
-      size,
-      zDistance: this.options.zDistance ?? 1,
-    });
-    this._sprite.scale.set(placement.scale.x, placement.scale.y, 1);
-    this.group?.position.set(
-      placement.position.x,
-      placement.position.y,
-      placement.position.z,
+    const vw = Math.max(1, this._cameraRef.screenResolution?.x ?? 1);
+    const vh = Math.max(1, this._cameraRef.screenResolution?.y ?? 1);
+    const pxPerUnit = vh / VIEW_UNITS_HEIGHT;
+
+    const rawPos = this.options.screenPosition as any;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (rawPos != null) {
+      if (Array.isArray(rawPos)) {
+        offsetX = rawPos[0] ?? 0;
+        offsetY = rawPos[1] ?? 0;
+      } else {
+        offsetX = rawPos.x ?? 0;
+        offsetY = rawPos.y ?? 0;
+      }
+    }
+
+    const rawSize = (this.options as any).size ?? 'md';
+    let w: number;
+    let h: number;
+    if (typeof rawSize === 'string') {
+      w = h = ICON_SIZE_PRESETS[rawSize as IconSizePreset];
+    } else if (typeof rawSize === 'number') {
+      w = h = rawSize;
+    } else {
+      w = rawSize.width;
+      h = rawSize.height;
+    }
+
+    const frac = anchorFractions(this.options.screenAnchor ?? 'top-left');
+    applyViewportPlacement(
+      this._cameraRef.camera as PerspectiveCamera | OrthographicCamera,
+      vw,
+      vh,
+      frac.x * vw + offsetX * pxPerUnit,
+      frac.y * vh + offsetY * pxPerUnit,
+      ICON_PIVOT.x,
+      ICON_PIVOT.y,
+      w * pxPerUnit,
+      h * pxPerUnit,
+      this.options.zDistance ?? 1,
+      undefined,
+      0,
+      this._sprite,
+      this.group,
     );
   }
 

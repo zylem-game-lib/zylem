@@ -1,11 +1,12 @@
 import { InputProvider, AnalogState, ButtonState, InputGamepad } from './input';
+import { createInputGamepadState } from './input-state';
+
+const EMPTY_GAMEPAD_INPUT: Partial<InputGamepad> = Object.freeze({});
 
 export class GamepadProvider implements InputProvider {
 	private gamepadIndex: number;
 	private connected: boolean = false;
-
-	private buttonStates: Record<number, ButtonState> = {};
-	private analogStates: Record<number, AnalogState> = {};
+	private readonly output: InputGamepad = createInputGamepadState(1);
 
 	private onConnected = (e: GamepadEvent) => {
 		if (e.gamepad.index === this.gamepadIndex) {
@@ -20,6 +21,10 @@ export class GamepadProvider implements InputProvider {
 
 	constructor(gamepadIndex: number) {
 		this.gamepadIndex = gamepadIndex;
+		if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+			const existing = navigator.getGamepads();
+			this.connected = Boolean(existing && existing[this.gamepadIndex]);
+		}
 		window.addEventListener('gamepadconnected', this.onConnected);
 		window.addEventListener('gamepaddisconnected', this.onDisconnected);
 	}
@@ -28,70 +33,50 @@ export class GamepadProvider implements InputProvider {
 	dispose(): void {
 		window.removeEventListener('gamepadconnected', this.onConnected);
 		window.removeEventListener('gamepaddisconnected', this.onDisconnected);
-		this.buttonStates = {};
-		this.analogStates = {};
 	}
 
-	private handleButtonState(index: number, gamepad: Gamepad, delta: number): ButtonState {
-		let state = this.buttonStates[index];
-		if (!state) {
-			state = { pressed: false, released: false, held: 0 };
-			this.buttonStates[index] = state;
-		}
-
-		const isPressed = gamepad.buttons[index].pressed;
+	private updateButtonState(state: ButtonState, index: number, gamepad: Gamepad, delta: number): void {
+		const isPressed = Boolean(gamepad.buttons[index]?.pressed);
 		state.pressed = isPressed && state.held === 0;
 		state.released = !isPressed && state.held > 0;
 		state.held = isPressed ? state.held + delta : 0;
-
-		return state;
 	}
 
-	private handleAnalogState(index: number, gamepad: Gamepad, delta: number): AnalogState {
-		let state = this.analogStates[index];
-		if (!state) {
-			state = { value: 0, held: 0 };
-			this.analogStates[index] = state;
-		}
-
-		state.value = gamepad.axes[index];
-		state.held = state.value !== 0 ? state.held + delta : 0;
-
-		return state;
+	private updateAnalogState(state: AnalogState, index: number, gamepad: Gamepad, delta: number): void {
+		const val = gamepad.axes[index] ?? 0;
+		state.value = val;
+		state.held = val !== 0 ? state.held + delta : 0;
 	}
 
 	getInput(delta: number): Partial<InputGamepad> {
+		if (!this.connected) return EMPTY_GAMEPAD_INPUT;
 		const gamepad = navigator.getGamepads()[this.gamepadIndex];
-		if (!gamepad) return {};
+		if (!gamepad) return EMPTY_GAMEPAD_INPUT;
 
-		return {
-			buttons: {
-				A: this.handleButtonState(0, gamepad, delta),
-				B: this.handleButtonState(1, gamepad, delta),
-				X: this.handleButtonState(2, gamepad, delta),
-				Y: this.handleButtonState(3, gamepad, delta),
-				Start: this.handleButtonState(9, gamepad, delta),
-				Select: this.handleButtonState(8, gamepad, delta),
-				L: this.handleButtonState(4, gamepad, delta),
-				R: this.handleButtonState(5, gamepad, delta),
-			},
-			directions: {
-				Up: this.handleButtonState(12, gamepad, delta),
-				Down: this.handleButtonState(13, gamepad, delta),
-				Left: this.handleButtonState(14, gamepad, delta),
-				Right: this.handleButtonState(15, gamepad, delta),
-			},
-		axes: {
-			Horizontal: this.handleAnalogState(0, gamepad, delta),
-			Vertical: this.handleAnalogState(1, gamepad, delta),
-			SecondaryHorizontal: this.handleAnalogState(2, gamepad, delta),
-			SecondaryVertical: this.handleAnalogState(3, gamepad, delta),
-		},
-			shoulders: {
-				LTrigger: this.handleButtonState(6, gamepad, delta),
-				RTrigger: this.handleButtonState(7, gamepad, delta),
-			}
-		};
+		const { buttons, directions, axes, shoulders } = this.output;
+		this.updateButtonState(buttons.A, 0, gamepad, delta);
+		this.updateButtonState(buttons.B, 1, gamepad, delta);
+		this.updateButtonState(buttons.X, 2, gamepad, delta);
+		this.updateButtonState(buttons.Y, 3, gamepad, delta);
+		this.updateButtonState(buttons.Start, 9, gamepad, delta);
+		this.updateButtonState(buttons.Select, 8, gamepad, delta);
+		this.updateButtonState(buttons.L, 4, gamepad, delta);
+		this.updateButtonState(buttons.R, 5, gamepad, delta);
+
+		this.updateButtonState(directions.Up, 12, gamepad, delta);
+		this.updateButtonState(directions.Down, 13, gamepad, delta);
+		this.updateButtonState(directions.Left, 14, gamepad, delta);
+		this.updateButtonState(directions.Right, 15, gamepad, delta);
+
+		this.updateAnalogState(axes.Horizontal, 0, gamepad, delta);
+		this.updateAnalogState(axes.Vertical, 1, gamepad, delta);
+		this.updateAnalogState(axes.SecondaryHorizontal, 2, gamepad, delta);
+		this.updateAnalogState(axes.SecondaryVertical, 3, gamepad, delta);
+
+		this.updateButtonState(shoulders.LTrigger, 6, gamepad, delta);
+		this.updateButtonState(shoulders.RTrigger, 7, gamepad, delta);
+
+		return this.output;
 	}
 
 	getName(): string {
@@ -101,4 +86,4 @@ export class GamepadProvider implements InputProvider {
 	isConnected(): boolean {
 		return this.connected;
 	}
-} 
+}

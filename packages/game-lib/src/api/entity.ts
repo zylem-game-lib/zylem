@@ -57,7 +57,7 @@ export {
 	type IconSize,
 	type IconSizePreset,
 } from '../lib/entities/cooldown-icon';
-export type { ScreenAnchor } from '../lib/entities/screen-anchor';
+export type { ScreenAnchor, ScreenAnimation } from '../lib/entities/screen-anchor';
 export { destroy } from '../lib/entities/destroy';
 
 // Component factories for composable entity API

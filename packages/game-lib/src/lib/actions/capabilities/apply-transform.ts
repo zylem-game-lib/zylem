@@ -11,6 +11,10 @@ export interface TransformableBodyLike {
 	setTranslation(translation: { x: number; y: number; z: number }, wakeUp: boolean): void;
 	setRotation(rotation: { x: number; y: number; z: number; w: number }, wakeUp: boolean): void;
 	setAngvel(velocity: { x: number; y: number; z: number }, wakeUp: boolean): void;
+	readLinvel?(out: { x: number; y: number; z: number }): { x: number; y: number; z: number };
+	readTranslation?(out: { x: number; y: number; z: number }): { x: number; y: number; z: number };
+	setLinvelXYZ?(x: number, y: number, z: number): void;
+	setTranslationXYZ?(x: number, y: number, z: number): void;
 }
 
 interface ComposedAxis {
@@ -33,23 +37,42 @@ interface ResolvedIntent {
 	z?: number;
 }
 
+const _intentPool: ResolvedIntent[] = [];
+const _activeIntents: ResolvedIntent[] = [];
+const _composedVelocity: ComposedVelocity = {
+	x: { value: 0, touched: false },
+	y: { value: 0, touched: false },
+	z: { value: 0, touched: false },
+};
+const _scratchCurrentVec = { x: 0, y: 0, z: 0 };
+const _scratchVelTuple: [number, number, number] = [0, 0, 0];
+const _scratchPose: {
+	position: [number, number, number];
+	rotation: [number, number, number, number];
+} = {
+	position: [0, 0, 0],
+	rotation: [0, 0, 0, 1],
+};
+
 function sortIntents(a: ResolvedIntent, b: ResolvedIntent): number {
 	if (a.priority !== b.priority) return a.priority - b.priority;
 	return a.sourceId.localeCompare(b.sourceId);
 }
 
-function composeAxis(
+function composeAxisInto(
+	out: ComposedAxis,
 	current: number,
 	intents: ResolvedIntent[],
 	axis: 'x' | 'y' | 'z',
-): ComposedAxis {
+): void {
 	let touched = false;
 	let addSum = 0;
 	let hasReplace = false;
 	let replaceValue = current;
 	let replacePriority = Number.NEGATIVE_INFINITY;
 
-	for (const intent of intents) {
+	for (let i = 0; i < intents.length; i++) {
+		const intent = intents[i]!;
 		const axisValue = intent[axis];
 		if (axisValue == null) continue;
 		touched = true;
@@ -66,18 +89,20 @@ function composeAxis(
 		}
 	}
 
-	return {
-		touched,
-		value: (hasReplace ? replaceValue : 0) + addSum,
-	};
+	out.touched = touched;
+	out.value = (hasReplace ? replaceValue : 0) + addSum;
 }
 
-function composeVelocity(current: { x: number; y: number; z: number }, intents: ResolvedIntent[]): ComposedVelocity {
-	return {
-		x: composeAxis(current.x, intents, 'x'),
-		y: composeAxis(current.y, intents, 'y'),
-		z: composeAxis(current.z, intents, 'z'),
-	};
+function composeVelocityInto(
+	currentX: number,
+	currentY: number,
+	currentZ: number,
+	intents: ResolvedIntent[],
+): ComposedVelocity {
+	composeAxisInto(_composedVelocity.x, currentX, intents, 'x');
+	composeAxisInto(_composedVelocity.y, currentY, intents, 'y');
+	composeAxisInto(_composedVelocity.z, currentZ, intents, 'z');
+	return _composedVelocity;
 }
 
 function clearVelocityChannels(store: TransformState): void {
@@ -87,39 +112,71 @@ function clearVelocityChannels(store: TransformState): void {
 	store.dirty.velocityChannels = false;
 }
 
+function acquireIntent(
+	sourceId: string,
+	mode: 'replace' | 'add',
+	priority: number,
+	x: number | undefined,
+	y: number | undefined,
+	z: number | undefined,
+): ResolvedIntent {
+	let entry = _intentPool.pop();
+	if (!entry) {
+		entry = { sourceId, mode, priority, x, y, z };
+	} else {
+		entry.sourceId = sourceId;
+		entry.mode = mode;
+		entry.priority = priority;
+		entry.x = x;
+		entry.y = y;
+		entry.z = z;
+	}
+	return entry;
+}
+
+function releaseActiveIntents(): void {
+	for (let i = _activeIntents.length - 1; i >= 0; i--) {
+		_intentPool.push(_activeIntents[i]!);
+	}
+	_activeIntents.length = 0;
+}
+
 /**
  * Collect per-source velocity intents from the store (channels + per-axis
- * fallbacks) into a single resolvable list. Shared by the Rapier and WASM
- * application paths.
+ * fallbacks) into the shared scratch list. Caller MUST call `releaseActiveIntents()`.
  */
 function collectVelocityIntents(store: TransformState): ResolvedIntent[] {
-	const intents: ResolvedIntent[] = [];
+	_activeIntents.length = 0;
 	if (store.dirty.velocityChannels) {
 		for (const sourceId in store.velocityChannels) {
 			const intent = store.velocityChannels[sourceId];
-			intents.push({
-				sourceId,
-				mode: intent.mode ?? 'replace',
-				priority: intent.priority ?? 0,
-				x: intent.x,
-				y: intent.y,
-				z: intent.z,
-			});
+			_activeIntents.push(
+				acquireIntent(
+					sourceId,
+					intent.mode ?? 'replace',
+					intent.priority ?? 0,
+					intent.x,
+					intent.y,
+					intent.z,
+				),
+			);
 		}
 	}
 
 	if (store.dirty.velocityX || store.dirty.velocityY || store.dirty.velocityZ) {
-		intents.push({
-			sourceId: '__legacy_per_axis__',
-			mode: 'replace',
-			priority: -100,
-			x: store.dirty.velocityX ? store.velocity.x : undefined,
-			y: store.dirty.velocityY ? store.velocity.y : undefined,
-			z: store.dirty.velocityZ ? store.velocity.z : undefined,
-		});
+		_activeIntents.push(
+			acquireIntent(
+				'__legacy_per_axis__',
+				'replace',
+				-100,
+				store.dirty.velocityX ? store.velocity.x : undefined,
+				store.dirty.velocityY ? store.velocity.y : undefined,
+				store.dirty.velocityZ ? store.velocity.z : undefined,
+			),
+		);
 	}
 
-	return intents;
+	return _activeIntents;
 }
 
 function resetTransformDirty(store: TransformState): void {
@@ -155,18 +212,21 @@ function applyTransformChangesViaWasm(
 
 	const intents = collectVelocityIntents(store);
 	if (intents.length > 0) {
-		const currentVel = runtime.getLinearVelocity(slot) ?? [0, 0, 0];
-		const current = { x: currentVel[0], y: currentVel[1], z: currentVel[2] };
+		const currentVel = runtime.getLinearVelocity(slot, _scratchVelTuple);
+		const cx = currentVel ? currentVel[0] : 0;
+		const cy = currentVel ? currentVel[1] : 0;
+		const cz = currentVel ? currentVel[2] : 0;
 		if (intents.length > 1) {
 			intents.sort(sortIntents);
 		}
-		const composed = composeVelocity(current, intents);
+		const composed = composeVelocityInto(cx, cy, cz, intents);
 		runtime.setLinearVelocity(
 			slot,
-			composed.x.touched ? composed.x.value : current.x,
-			composed.y.touched ? composed.y.value : current.y,
-			composed.z.touched ? composed.z.value : current.z,
+			composed.x.touched ? composed.x.value : cx,
+			composed.y.touched ? composed.y.value : cy,
+			composed.z.touched ? composed.z.value : cz,
 		);
+		releaseActiveIntents();
 	}
 
 	if (hasRotation) {
@@ -180,7 +240,7 @@ function applyTransformChangesViaWasm(
 	}
 
 	if (hasPosition) {
-		const pose = runtime.getPose(slot);
+		const pose = runtime.getPose(slot, _scratchPose);
 		if (pose) {
 			runtime.setPosition(
 				slot,
@@ -204,7 +264,10 @@ export interface RuntimeTransformTarget {
 	setAngularVelocity(slot: number, x: number, y: number, z: number): boolean;
 	setRotation(slot: number, x: number, y: number, z: number, w: number): boolean;
 	setPosition(slot: number, x: number, y: number, z: number): boolean;
-	getPose(slot: number): { position: [number, number, number]; rotation: [number, number, number, number] } | null;
+	getPose(
+		slot: number,
+		out?: { position: [number, number, number]; rotation: [number, number, number, number] },
+	): { position: [number, number, number]; rotation: [number, number, number, number] } | null;
 }
 
 /**
@@ -242,7 +305,8 @@ export function applyTransformChanges(
 	entity: TransformableEntity,
 	store: TransformState
 ): void {
-	if (!entity.body) {
+	const body = entity.body;
+	if (!body) {
 		// No body facade — route through the WASM runtime directly when the
 		// entity carries a live slot. Falls through to a no-op otherwise.
 		if (entity.wasmStageRef && (entity.runtimeHandle ?? -1) >= 0) {
@@ -264,40 +328,43 @@ export function applyTransformChanges(
 	const intents = collectVelocityIntents(store);
 
 	if (intents.length > 0) {
-		const current = entity.body.linvel();
+		const current = body.readLinvel ? body.readLinvel(_scratchCurrentVec) : body.linvel();
 		if (intents.length > 1) {
 			intents.sort(sortIntents);
 		}
-		const composed = composeVelocity(current, intents);
+		const composed = composeVelocityInto(current.x, current.y, current.z, intents);
+		const vx = composed.x.touched ? composed.x.value : current.x;
+		const vy = composed.y.touched ? composed.y.value : current.y;
+		const vz = composed.z.touched ? composed.z.value : current.z;
+		releaseActiveIntents();
 
-		entity.body.setLinvel(
-			{
-				x: composed.x.touched ? composed.x.value : current.x,
-				y: composed.y.touched ? composed.y.value : current.y,
-				z: composed.z.touched ? composed.z.value : current.z,
-			},
-			true,
-		);
+		if (body.setLinvelXYZ) {
+			body.setLinvelXYZ(vx, vy, vz);
+		} else {
+			body.setLinvel({ x: vx, y: vy, z: vz }, true);
+		}
 	}
 
 	if (hasRotation) {
-		entity.body.setRotation(store.rotation, true);
+		body.setRotation(store.rotation, true);
 	}
 
 	if (hasAngularVelocity) {
-		entity.body.setAngvel(store.angularVelocity, true);
+		body.setAngvel(store.angularVelocity, true);
 	}
 
 	if (hasPosition) {
-		const current = entity.body.translation();
-		entity.body.setTranslation(
-			{
-				x: current.x + store.position.x,
-				y: current.y + store.position.y,
-				z: current.z + store.position.z,
-			},
-			true,
-		);
+		const current = body.readTranslation
+			? body.readTranslation(_scratchCurrentVec)
+			: body.translation();
+		const px = current.x + store.position.x;
+		const py = current.y + store.position.y;
+		const pz = current.z + store.position.z;
+		if (body.setTranslationXYZ) {
+			body.setTranslationXYZ(px, py, pz);
+		} else {
+			body.setTranslation({ x: px, y: py, z: pz }, true);
+		}
 	}
 
 	resetTransformDirty(store);

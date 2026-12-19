@@ -46,6 +46,34 @@ export interface ScreenPoint {
   y: number;
 }
 
+/** Loop around an element's authored position, driven by game time. */
+export interface ScreenAnimation {
+  type?: 'none' | 'float' | 'sway' | 'pulse';
+  /** Seconds per cycle. */
+  duration?: number;
+  /** Peak displacement in pixels, or percent for pulse. */
+  amount?: number;
+}
+
+/** Keep the rendered box and the editor's hit target on the same frame. */
+export function animatedScreenBox(
+  point: ScreenPoint,
+  size: ViewportSize,
+  animation: ScreenAnimation | undefined,
+  elapsed: number,
+) {
+  if (!animation?.type || animation.type === 'none') return { point, size };
+  const period = Math.max(0.1, animation.duration ?? 2);
+  const offset = Math.sin(elapsed * 2 * Math.PI / period) * (animation.amount ?? 6);
+  if (animation.type === 'pulse') {
+    const scale = Math.max(0.01, 1 + offset / 100);
+    return { point, size: { width: size.width * scale, height: size.height * scale } };
+  }
+  if (animation.type === 'float') point = { ...point, y: point.y - offset };
+  if (animation.type === 'sway') point = { ...point, x: point.x + offset };
+  return { point, size };
+}
+
 /**
  * Where an anchor sits on the viewport, as 0..1 fractions from the top-left.
  * Unknown values fall back to `top-left`, since options can come from
@@ -201,4 +229,75 @@ export function placeOnViewport(input: ViewportPlacementInput): ViewportPlacemen
     },
     scale: { x: scaleX, y: scaleY },
   };
+}
+
+/**
+ * Zero-allocation variant of {@link placeOnViewport} + {@link animatedScreenBox}
+ * for steady-state HUD updates. Computes camera-local position and scale directly
+ * with scalar math and writes straight to the target Three.js objects.
+ */
+export function applyViewportPlacement(
+  camera: PerspectiveCamera | OrthographicCamera,
+  viewportWidth: number,
+  viewportHeight: number,
+  pointX: number,
+  pointY: number,
+  pivotX: number,
+  pivotY: number,
+  sizeWidth: number,
+  sizeHeight: number,
+  rawZDistance: number,
+  animation: ScreenAnimation | undefined,
+  elapsed: number,
+  sprite: { scale: { set(x: number, y: number, z: number): unknown } },
+  group: { position: { set(x: number, y: number, z: number): unknown } } | null | undefined,
+  mesh?: { scale: { set(x: number, y: number, z: number): unknown } } | null,
+): void {
+  let px = pointX;
+  let py = pointY;
+  let sw = sizeWidth;
+  let sh = sizeHeight;
+
+  const animType = animation?.type;
+  if (animType && animType !== 'none') {
+    const period = Math.max(0.1, animation!.duration ?? 2);
+    const offset = Math.sin((elapsed * 2 * Math.PI) / period) * (animation!.amount ?? 6);
+    if (animType === 'pulse') {
+      const scale = Math.max(0.01, 1 + offset / 100);
+      sw *= scale;
+      sh *= scale;
+    } else if (animType === 'float') {
+      py -= offset;
+    } else if (animType === 'sway') {
+      px += offset;
+    }
+  }
+
+  const zDistance = Math.max(0.001, rawZDistance);
+  const zoom = camera.zoom || 1;
+  let halfWidth = 1;
+  let halfHeight = 1;
+  if ((camera as PerspectiveCamera).isPerspectiveCamera) {
+    const perspective = camera as PerspectiveCamera;
+    halfHeight = (Math.tan((perspective.fov * Math.PI) / 180 / 2) * zDistance) / zoom;
+    halfWidth = halfHeight * perspective.aspect;
+  } else if ((camera as OrthographicCamera).isOrthographicCamera) {
+    const orthographic = camera as OrthographicCamera;
+    halfWidth = (orthographic.right - orthographic.left) / 2 / zoom;
+    halfHeight = (orthographic.top - orthographic.bottom) / 2 / zoom;
+  }
+
+  const unitsPerPixel = (halfHeight * 2) / viewportHeight;
+  const scaleX = Math.max(0.0001, sw * unitsPerPixel);
+  const scaleY = Math.max(0.0001, sh * unitsPerPixel);
+  const ndcX = (px / viewportWidth) * 2 - 1;
+  const ndcY = 1 - (py / viewportHeight) * 2;
+
+  sprite.scale.set(scaleX, scaleY, 1);
+  if (mesh) mesh.scale.set(scaleX, scaleY, 1);
+  group?.position.set(
+    ndcX * halfWidth + (0.5 - pivotX) * scaleX,
+    ndcY * halfHeight + (pivotY - 0.5) * scaleY,
+    -zDistance,
+  );
 }

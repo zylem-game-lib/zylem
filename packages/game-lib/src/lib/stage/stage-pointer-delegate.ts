@@ -74,6 +74,34 @@ export class StagePointerDelegate {
 	private readonly bounds = new Box3();
 	private readonly raycaster = new Raycaster();
 	private readonly mouseNdc = new Vector2();
+	private readonly scratchRayOrigin = new Vector3();
+	private readonly scratchRayDirection = new Vector3();
+	private readonly scratchRay: GizmoRay = {
+		origin: this.scratchRayOrigin,
+		direction: this.scratchRayDirection,
+	};
+	private readonly scratchSnap = { enabled: false, translate: 0 };
+	private readonly scratchAimPosition = new Vector3();
+	private readonly scratchAimNormal = new Vector3(0, 1, 0);
+	private readonly scratchPickCenter = new Vector3();
+	private readonly scratchAim: Aim = {
+		area: null,
+		position: null,
+		normal: this.scratchAimNormal,
+		valid: false,
+	};
+	private readonly scratchLastAimPosition = new Vector3();
+	private readonly scratchLastAimNormal = new Vector3(0, 1, 0);
+	private readonly scratchLastAim: Aim = {
+		area: null,
+		position: null,
+		normal: this.scratchLastAimNormal,
+		valid: false,
+	};
+	private readonly scratchViewAdvance = {
+		valid: false,
+		position: { x: 0, y: 0, z: 0 },
+	};
 
 	private session: ArmPlacementOptions | null = null;
 	private view: EntityRepresentativeView | null = null;
@@ -186,6 +214,12 @@ export class StagePointerDelegate {
 			return;
 		}
 
+		// Fast path: skip per-frame raycast, hover resolution, and placement math
+		// when no pointer targets, placement session, or preview view are active.
+		if (this.targets.size === 0 && !this.session && !this.view && !this.closing) {
+			return;
+		}
+
 		if (!this.view && this.session && !this.closing) this.mountView();
 
 		const ray = this.currentRay();
@@ -193,13 +227,23 @@ export class StagePointerDelegate {
 			const aim = this.resolveAim(ray);
 			this.applyHover(aim);
 			this.present(aim);
-			this.lastAim = aim;
+			this.copyToLastAim(aim);
 		}
 
-		this.view?.advance(delta, {
-			valid: this.lastAim?.valid ?? false,
-			position: toComponents(this.lastAim?.position),
-		});
+		if (this.view) {
+			const pos = this.lastAim?.position;
+			this.scratchViewAdvance.valid = this.lastAim?.valid ?? false;
+			if (pos) {
+				this.scratchViewAdvance.position.x = pos.x;
+				this.scratchViewAdvance.position.y = pos.y;
+				this.scratchViewAdvance.position.z = pos.z;
+			} else {
+				this.scratchViewAdvance.position.x = 0;
+				this.scratchViewAdvance.position.y = 0;
+				this.scratchViewAdvance.position.z = 0;
+			}
+			this.view.advance(delta, this.scratchViewAdvance);
+		}
 
 		if (this.closing && this.view?.fadeCompleted) {
 			this.view.dispose();
@@ -265,9 +309,22 @@ export class StagePointerDelegate {
 		this.syncListeners();
 	}
 
+	private copyToLastAim(aim: Aim): void {
+		this.scratchLastAim.area = aim.area;
+		this.scratchLastAim.valid = aim.valid;
+		this.scratchLastAimNormal.copy(aim.normal);
+		if (aim.position) {
+			this.scratchLastAimPosition.copy(aim.position);
+			this.scratchLastAim.position = this.scratchLastAimPosition;
+		} else {
+			this.scratchLastAim.position = null;
+		}
+		this.lastAim = this.scratchLastAim;
+	}
+
 	private resolveAim(ray: GizmoRay): Aim {
 		const pick = this.nearestArea(ray);
-		const surface = this.surfacePoint(ray);
+		const surface = (this.session || this.view || pick) ? this.surfacePoint(ray) : null;
 		const attachment = pick ? getPointerAttachment(pick.entity) : null;
 		const overDroppable = attachment?.role === 'droppable';
 		let accepted = false;
@@ -279,27 +336,32 @@ export class StagePointerDelegate {
 		let position: Vector3 | null = null;
 		if (overDroppable && pick) {
 			const placeAt = attachment?.handlers.placeAt ?? this.session?.placeAt ?? 'area';
-			position = (placeAt === 'hit' ? pick.point : pick.center).clone();
+			this.scratchAimPosition.copy(placeAt === 'hit' ? pick.point : pick.center);
 			if (this.session?.snap != null) {
-				const snapped = snapVec3(position, this.session.snap);
-				position.set(snapped.x, snapped.y, snapped.z);
+				const snapped = snapVec3(this.scratchAimPosition, this.session.snap);
+				this.scratchAimPosition.set(snapped.x, snapped.y, snapped.z);
 			}
+			position = this.scratchAimPosition;
 		} else if (surface) {
-			position = surface.position.clone();
+			this.scratchAimPosition.copy(surface.position);
+			position = this.scratchAimPosition;
 		}
 
-		const normal = surface?.normal.clone() ?? _up.clone();
+		if (surface) {
+			this.scratchAimNormal.copy(surface.normal);
+		} else {
+			this.scratchAimNormal.copy(_up);
+		}
 		let valid = false;
 		if (this.session && position) {
 			valid = this.hasDroppable() ? overDroppable && accepted : true;
 		}
 
-		return {
-			area: pick?.entity ?? null,
-			position,
-			normal,
-			valid,
-		};
+		this.scratchAim.area = pick?.entity ?? null;
+		this.scratchAim.position = position;
+		this.scratchAim.normal = this.scratchAimNormal;
+		this.scratchAim.valid = valid;
+		return this.scratchAim;
 	}
 
 	private nearestArea(ray: GizmoRay): AreaPick | null {
@@ -315,7 +377,7 @@ export class StagePointerDelegate {
 				entity,
 				distance: hit.distance,
 				point: hit.point,
-				center: bounds.getCenter(new Vector3()),
+				center: bounds.getCenter(this.scratchPickCenter),
 			};
 		}
 		return best;
@@ -330,10 +392,14 @@ export class StagePointerDelegate {
 
 	private surfacePoint(ray: GizmoRay) {
 		const hit = this.host.raycast(ray.origin, ray.direction, MAX_RAY_DISTANCE);
-		const snap = this.session?.snap != null
-			? { enabled: true, translate: this.session.snap }
-			: { enabled: false, translate: 0 };
-		return computePlacementPose(ray, hit, snap, this.view?.measure() ?? null);
+		if (this.session?.snap != null) {
+			this.scratchSnap.enabled = true;
+			this.scratchSnap.translate = this.session.snap;
+		} else {
+			this.scratchSnap.enabled = false;
+			this.scratchSnap.translate = 0;
+		}
+		return computePlacementPose(ray, hit, this.scratchSnap, this.view?.measure() ?? null);
 	}
 
 	private present(aim: Aim): void {
@@ -498,18 +564,16 @@ export class StagePointerDelegate {
 
 	private currentRay(): GizmoRay | null {
 		if (this.rayOverride) {
-			return {
-				origin: this.rayOverride.origin,
-				direction: this.rayOverride.direction.clone().normalize(),
-			};
+			this.scratchRayOrigin.copy(this.rayOverride.origin);
+			this.scratchRayDirection.copy(this.rayOverride.direction).normalize();
+			return this.scratchRay;
 		}
 		const camera = this.host.getCamera();
 		if (!camera) return null;
 		this.raycaster.setFromCamera(this.mouseNdc, camera);
-		return {
-			origin: this.raycaster.ray.origin.clone(),
-			direction: this.raycaster.ray.direction.clone().normalize(),
-		};
+		this.scratchRayOrigin.copy(this.raycaster.ray.origin);
+		this.scratchRayDirection.copy(this.raycaster.ray.direction).normalize();
+		return this.scratchRay;
 	}
 
 	private syncListeners(): void {

@@ -578,7 +578,10 @@ export class RendererManager {
 			else this.renderer.render(scene, camera.camera);
 		} finally {
 			this.renderer.setRenderTarget(prevTarget);
-			for (const object of hidden) object.visible = true;
+			for (let i = 0; i < hidden.length; i++) {
+				hidden[i]!.visible = true;
+			}
+			hidden.length = 0;
 		}
 	}
 
@@ -662,18 +665,31 @@ export class RendererManager {
 	}
 }
 
+const _hiddenTextureConsumers: Object3D[] = [];
+
 /** Meshes whose material samples `texture`, hidden so a render-target pass can write it. */
 function hideTextureConsumers(scene: Object3D, texture: Texture): Object3D[] {
-	const hidden: Object3D[] = [];
+	_hiddenTextureConsumers.length = 0;
 	scene.traverse((object) => {
 		const mesh = object as Mesh;
 		if (!mesh.isMesh || !mesh.visible) return;
-		const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-		if (!materials.some((material) => materialSamplesTexture(material, texture))) return;
+		const mat = mesh.material;
+		if (Array.isArray(mat)) {
+			let found = false;
+			for (let i = 0; i < mat.length; i++) {
+				if (materialSamplesTexture(mat[i], texture)) {
+					found = true;
+					break;
+				}
+			}
+			if (!found) return;
+		} else if (!materialSamplesTexture(mat, texture)) {
+			return;
+		}
 		mesh.visible = false;
-		hidden.push(mesh);
+		_hiddenTextureConsumers.push(mesh);
 	});
-	return hidden;
+	return _hiddenTextureConsumers;
 }
 
 function materialSamplesTexture(material: Material | undefined, texture: Texture): boolean {

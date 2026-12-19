@@ -317,21 +317,40 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
       return this.transformStore.rotation;
     }
 
-    return this.body?.rotation?.() ?? null;
+    const body = this.body as any;
+    if (!body) return null;
+    if (typeof body.readRotation === 'function') {
+      return body.readRotation(_spriteRotScratch);
+    }
+    return body.rotation?.() ?? null;
   }
 
   private syncSpriteMaterials(): void {
-    const q = this.getCurrentRotationQuaternion();
+    const sprites = this.sprites;
+    if (sprites.length === 0) return;
 
-    this.sprites.forEach(_sprite => {
-      if (_sprite.material && q) {
-        const quat = new Quaternion(q.x, q.y, q.z, q.w);
-        const euler = new Euler().setFromQuaternion(quat, 'XYZ');
-        _sprite.material.rotation = euler.z;
+    const q = this.getCurrentRotationQuaternion();
+    let hasRot = false;
+    let rotZ = 0;
+    if (q) {
+      _spriteQuat.set(q.x, q.y, q.z, q.w);
+      _spriteEuler.setFromQuaternion(_spriteQuat, 'XYZ');
+      rotZ = _spriteEuler.z;
+      hasRot = true;
+    }
+
+    const sizeOpt = this.options.size;
+    const sx = readSpriteSizeAxis(sizeOpt, 'x', 0);
+    const sy = readSpriteSizeAxis(sizeOpt, 'y', 1);
+    const sz = readSpriteSizeAxis(sizeOpt, 'z', 2);
+
+    for (let i = 0; i < sprites.length; i++) {
+      const sprite = sprites[i]!;
+      if (hasRot && sprite.material) {
+        sprite.material.rotation = rotZ;
       }
-      const size = toThreeVector3(this.options.size, VEC3_ONE);
-      _sprite.scale.set(size.x, size.y, size.z);
-    });
+      sprite.scale.set(sx, sy, sz);
+    }
   }
 
   spriteSetup(_params: SetupContext<ZylemSpriteOptions>): void {
@@ -360,6 +379,16 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
       type: String(ZylemSprite.type),
     };
   }
+}
+
+const _spriteQuat = new Quaternion();
+const _spriteEuler = new Euler();
+const _spriteRotScratch = { x: 0, y: 0, z: 0, w: 1 };
+
+function readSpriteSizeAxis(size: any, axis: 'x' | 'y' | 'z', idx: number): number {
+  if (!size) return 1;
+  if (Array.isArray(size)) return size[idx] ?? 1;
+  return size[axis] ?? 1;
 }
 
 type SpriteOptions = BaseNode | Partial<ZylemSpriteOptions>;

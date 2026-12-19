@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AspectRatio } from '../../../src/lib/device/aspect-ratio';
 import * as mobile from '../../../src/lib/device/mobile';
-import { resolveGameConfig } from '../../../src/lib/game/game-config';
+import { resolveGameConfig, resolveMobileControlsInput } from '../../../src/lib/game/game-config';
 import { getDisplayAspect, getPresetResolution } from '../../../src/lib/game/game-retro-resolutions';
 
 describe('resolveGameConfig', () => {
@@ -133,5 +133,74 @@ describe('mobile portrait preset', () => {
 			height: 1280,
 			notes: 'HD phone portrait.',
 		});
+	});
+});
+
+describe('mobile detection and mobile.controls', () => {
+	const originalUserAgent = navigator.userAgent;
+	const originalMaxTouchPoints = navigator.maxTouchPoints;
+	const originalMatchMedia = window.matchMedia;
+
+	afterEach(() => {
+		Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent });
+		Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: originalMaxTouchPoints });
+		window.matchMedia = originalMatchMedia;
+		vi.restoreAllMocks();
+	});
+
+	it('detects modern iPadOS (Macintosh UA + coarse pointer + touch) even above 1024px', () => {
+		Object.defineProperty(navigator, 'userAgent', {
+			configurable: true,
+			value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+		});
+		Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 });
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: query === '(pointer: coarse)',
+			media: query,
+			onchange: null,
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			dispatchEvent: vi.fn(),
+		}));
+
+		expect(mobile.isMobile({ viewportSize: { width: 1366, height: 1024 } })).toBe(true);
+	});
+
+	it('does not detect fine-pointer touchscreen desktop laptops as mobile', () => {
+		Object.defineProperty(navigator, 'userAgent', {
+			configurable: true,
+			value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+		});
+		Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 10 });
+		window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+			matches: false,
+			media: query,
+			onchange: null,
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			dispatchEvent: vi.fn(),
+		}));
+
+		expect(mobile.isMobile({ viewportSize: { width: 1440, height: 900 } })).toBe(false);
+	});
+
+	it('resolves mobile.controls into p1 virtual touch config underneath custom keyboard input', () => {
+		const touchBase = resolveMobileControlsInput({
+			theme: 'lagoon',
+			buttons: ['A', 'B', 'X'],
+		});
+		expect(touchBase?.p1?.touch?.enabled).toBe('auto');
+
+		const config = resolveGameConfig({
+			id: 'touch-demo',
+			input: { p1: { key: { ' ': ['buttons.A'] } } },
+			mobile: { controls: { buttons: ['A', 'B'] } },
+		});
+		expect(config.input?.p1?.key?.[' ']).toEqual(['buttons.A']);
+		expect(config.input?.p1?.touch?.enabled).toBe('auto');
 	});
 });

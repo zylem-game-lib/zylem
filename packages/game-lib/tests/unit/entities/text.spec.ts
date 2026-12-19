@@ -36,6 +36,20 @@ function placeOnScreen(text: any) {
 }
 
 describe('ZylemText', () => {
+	it('pulses around the HUD text anchor and keeps the hit area aligned', () => {
+		const text = createText({
+			screenAnchor: 'top-right',
+			screenPosition: { x: -10, y: 10 },
+			screenAnimation: { type: 'pulse', duration: 2, amount: 20 },
+		}) as any;
+		placeOnScreen(text);
+		text.textUpdate({ delta: 0.5 });
+		expect(text._sprite.scale.x * PIXELS_PER_UNIT).toBeCloseTo(120);
+		const box = text.getScreenRect();
+		expect(box.width * 800).toBeCloseTo(120);
+		expect((box.left + box.width) * 800).toBeCloseTo(790);
+	});
+
 	it('sizes world-space text sprites from the canvas aspect ratio', () => {
 		const text = createText({
 			fontSize: 32,

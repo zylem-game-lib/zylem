@@ -120,6 +120,12 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 	collisionBehaviorMap: Map<string, GameEntity<any>> = new Map();
 	_removalMap: Map<string, GameEntity<any>> = new Map();
 	private activeCollisionPairs: Map<string, CollisionSnapshotEntry> = new Map();
+	private nextCollisionPairs: Map<string, CollisionSnapshotEntry> = new Map();
+	private readonly snapshotEntryPool: CollisionSnapshotEntry[] = [];
+	private readonly dispatchMeta: CollisionDispatchMetadata = { phase: 'stay', nowMs: 0 };
+	private readonly intersectionEventA = { entity: null as any, other: null as any, delta: 0 };
+	private readonly intersectionEventB = { entity: null as any, other: null as any, delta: 0 };
+	private readonly postCollisionParams = { entity: null as any, delta: 0 };
 	private livePairs: Map<string, LivePairEntry> = new Map();
 	private handleIdToUuid: Map<number, string> = new Map();
 	private currentCollisionTimeMs = 0;
@@ -319,33 +325,50 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 		}
 	}
 
-	private snapshotLivePairs(): Map<string, CollisionSnapshotEntry> {
-		const snapshot = new Map<string, CollisionSnapshotEntry>();
-		for (const [key, entry] of this.livePairs) {
-			snapshot.set(key, {
-				uuidA: entry.uuidA,
-				uuidB: entry.uuidB,
-				hasContact: entry.contactCount > 0,
-				hasIntersection: entry.intersectionCount > 0,
-			});
+	private snapshotLivePairsInto(target: Map<string, CollisionSnapshotEntry>): void {
+		for (const existing of target.values()) {
+			this.snapshotEntryPool.push(existing);
 		}
-		return snapshot;
+		target.clear();
+
+		for (const [key, entry] of this.livePairs) {
+			let pooled = this.snapshotEntryPool.pop();
+			if (!pooled) {
+				pooled = {
+					uuidA: entry.uuidA,
+					uuidB: entry.uuidB,
+					hasContact: entry.contactCount > 0,
+					hasIntersection: entry.intersectionCount > 0,
+				};
+			} else {
+				pooled.uuidA = entry.uuidA;
+				pooled.uuidB = entry.uuidB;
+				pooled.hasContact = entry.contactCount > 0;
+				pooled.hasIntersection = entry.intersectionCount > 0;
+			}
+			target.set(key, pooled);
+		}
 	}
 
 	// ─── Shared collision behavior processing ────────────────────────────
 
 	updatePostCollisionBehaviors(delta: number) {
 		const dictionaryRef = this.collisionBehaviorMap;
-		for (let [id, collider] of dictionaryRef) {
+		if (dictionaryRef.size === 0) return;
+		const params = this.postCollisionParams;
+		params.delta = delta;
+		for (const [id, collider] of dictionaryRef) {
 			const gameEntity = collider as any;
 			if (!isCollisionHandlerDelegate(gameEntity)) {
 				continue;
 			}
-			const active = gameEntity.handlePostCollision({ entity: gameEntity, delta });
+			params.entity = gameEntity;
+			const active = gameEntity.handlePostCollision(params);
 			if (!active) {
 				this.collisionBehaviorMap.delete(id);
 			}
 		}
+		params.entity = null;
 	}
 
 	private processPendingRemovals() {
@@ -353,7 +376,7 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 			return;
 		}
 
-		for (const [, entity] of this._removalMap) {
+		for (const entity of this._removalMap.values()) {
 			this.destroyEntity(entity);
 		}
 		this._removalMap.clear();
@@ -370,6 +393,7 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 		for (const [key, pair] of this.activeCollisionPairs) {
 			if (pair.uuidA === uuid || pair.uuidB === uuid) {
 				this.activeCollisionPairs.delete(key);
+				this.snapshotEntryPool.push(pair);
 			}
 		}
 		for (const [key, pair] of this.livePairs) {
@@ -388,8 +412,8 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 			return false;
 		}
 
-		for (const registration of registrations) {
-			if (registration.options.phase === phase) {
+		for (let i = 0; i < registrations.length; i++) {
+			if (registrations[i]!.options.phase === phase) {
 				return true;
 			}
 		}
@@ -401,7 +425,16 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 		delta: number,
 		nowMs: number = this.currentCollisionTimeMs,
 	) {
-		const snapshot = this.snapshotLivePairs();
+		if (
+			this.livePairs.size === 0
+			&& this.activeCollisionPairs.size === 0
+			&& this.collisionBehaviorMap.size === 0
+		) {
+			return;
+		}
+
+		const snapshot = this.nextCollisionPairs;
+		this.snapshotLivePairsInto(snapshot);
 
 		for (const [key, pair] of snapshot) {
 			const entityA = this.collisionMap.get(pair.uuidA);
@@ -424,7 +457,9 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 		}
 
 		this.updatePostCollisionBehaviors(delta);
+		const previous = this.activeCollisionPairs;
 		this.activeCollisionPairs = snapshot;
+		this.nextCollisionPairs = previous;
 	}
 
 	private dispatchCollisionPhase(
@@ -432,7 +467,9 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 		phase: CollisionPhase,
 		nowMs: number,
 	) {
-		const dispatch: CollisionDispatchMetadata = { phase, nowMs };
+		const dispatch = this.dispatchMeta;
+		dispatch.phase = phase;
+		dispatch.nowMs = nowMs;
 		const entityA = this.collisionMap.get(pair.uuidA);
 		const entityB = this.collisionMap.get(pair.uuidB);
 
@@ -455,22 +492,26 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 		const entityB = this.collisionMap.get(pair.uuidB);
 
 		if (entityA && entityB && isCollisionHandlerDelegate(entityA)) {
-			entityA.handleIntersectionEvent({
-				entity: entityA,
-				other: entityB,
-				delta,
-			});
+			const evtA = this.intersectionEventA;
+			evtA.entity = entityA;
+			evtA.other = entityB;
+			evtA.delta = delta;
+			entityA.handleIntersectionEvent(evtA);
+			evtA.entity = null;
+			evtA.other = null;
 			this.collisionBehaviorMap.set(entityA.uuid, entityA);
 		}
 
 		const refreshedA = this.collisionMap.get(pair.uuidA);
 		const refreshedB = this.collisionMap.get(pair.uuidB);
 		if (refreshedA && refreshedB && isCollisionHandlerDelegate(refreshedB)) {
-			refreshedB.handleIntersectionEvent({
-				entity: refreshedB,
-				other: refreshedA,
-				delta,
-			});
+			const evtB = this.intersectionEventB;
+			evtB.entity = refreshedB;
+			evtB.other = refreshedA;
+			evtB.delta = delta;
+			refreshedB.handleIntersectionEvent(evtB);
+			evtB.entity = null;
+			evtB.other = null;
 			this.collisionBehaviorMap.set(refreshedB.uuid, refreshedB);
 		}
 	}
@@ -512,6 +553,8 @@ export class ZylemWorld implements Entity<ZylemWorld> {
 			this.collisionBehaviorMap.clear();
 			this._removalMap.clear();
 			this.activeCollisionPairs.clear();
+			this.nextCollisionPairs.clear();
+			this.snapshotEntryPool.length = 0;
 			this.livePairs.clear();
 			this.handleIdToUuid.clear();
 		} catch { /* noop */ }

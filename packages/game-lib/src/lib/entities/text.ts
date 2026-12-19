@@ -20,12 +20,14 @@ import { DebugDelegate } from './delegates/debug';
 import { Vec2Input, toThreeVector2 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
 import {
+  animatedScreenBox,
   anchorFractions,
   anchoredPoint,
-  placeOnViewport,
+  applyViewportPlacement,
   viewportRect,
   viewportSize,
   type ScreenAnchor,
+  type ScreenAnimation,
   type ScreenPoint,
   type ViewportRect,
   type ViewportSize,
@@ -47,6 +49,7 @@ type ZylemTextOptions = GameEntityOptions & {
    * the viewport.
    */
   screenAnchor?: ScreenAnchor;
+  screenAnimation?: ScreenAnimation;
   screenPosition?: Vec2Input;
   zDistance?: number;
 };
@@ -80,6 +83,7 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
   private _texture: CanvasTexture | null = null;
   private _canvas: HTMLCanvasElement | null = null;
   private _ctx: CanvasRenderingContext2D | null = null;
+  private _animationTime = 0;
   private _cameraRef: ZylemCamera | null = null;
   private _lastCanvasW: number = 0;
   private _lastCanvasH: number = 0;
@@ -216,6 +220,7 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
   }
 
   private textSetup(params: SetupContext<ZylemTextOptions>) {
+    this._animationTime = 0;
     this._cameraRef = (params.camera as unknown) as ZylemCamera | null;
     if (this.options.stickToViewport && this._cameraRef) {
       (this._cameraRef.camera as any).add(this.group);
@@ -226,6 +231,7 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
   private textUpdate(params: UpdateContext<ZylemTextOptions>) {
     if (!this._sprite) return;
     if (this.options.stickToViewport && this._cameraRef) {
+      if (this.options.screenAnimation?.type) this._animationTime += params.delta;
       this.updateStickyTransform();
     }
   }
@@ -263,36 +269,78 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
       : { x: 0.5, y: 0.5 };
   }
 
+  private screenBox(viewport: ViewportSize) {
+    return animatedScreenBox(
+      this.screenPoint(viewport),
+      { width: this._canvas!.width, height: this._canvas!.height },
+      this.options.screenAnimation,
+      this._animationTime,
+    );
+  }
+
   /** Where the text is drawn on the viewport, or `null` while it is not pinned to it. */
   getScreenRect(): ViewportRect | null {
     if (!this.options.stickToViewport || !this._cameraRef || !this._canvas) {
       return null;
     }
     const viewport = viewportSize(this._cameraRef);
-    return viewportRect(
-      this.screenPoint(viewport),
-      this.pivot(),
-      { width: this._canvas.width, height: this._canvas.height },
-      viewport,
-    );
+    const { point, size } = this.screenBox(viewport);
+    return viewportRect(point, this.pivot(), size, viewport);
   }
 
   private updateStickyTransform() {
     if (!this._sprite || !this._cameraRef || !this._canvas) return;
-    const viewport = viewportSize(this._cameraRef);
-    const placement = placeOnViewport({
-      camera: this._cameraRef.camera as PerspectiveCamera | OrthographicCamera,
-      viewport,
-      point: this.screenPoint(viewport),
-      pivot: this.pivot(),
-      size: { width: this._canvas.width, height: this._canvas.height },
-      zDistance: this.options.zDistance ?? 1,
-    });
-    this._sprite.scale.set(placement.scale.x, placement.scale.y, 1);
-    this.group?.position.set(
-      placement.position.x,
-      placement.position.y,
-      placement.position.z,
+    const vw = Math.max(1, this._cameraRef.screenResolution?.x ?? 1);
+    const vh = Math.max(1, this._cameraRef.screenResolution?.y ?? 1);
+
+    const rawPos = this.options.screenPosition as any;
+    const defPos = textDefaults.screenPosition as any;
+    const defX: number = defPos?.x ?? 0;
+    const defY: number = defPos?.y ?? 0;
+    let posX: number = defX;
+    let posY: number = defY;
+    if (rawPos != null) {
+      if (Array.isArray(rawPos)) {
+        posX = rawPos[0] ?? defX;
+        posY = rawPos[1] ?? defY;
+      } else {
+        posX = rawPos.x ?? defX;
+        posY = rawPos.y ?? defY;
+      }
+    }
+
+    let pointX: number;
+    let pointY: number;
+    let pivotX: number;
+    let pivotY: number;
+    if (this.options.screenAnchor) {
+      const frac = anchorFractions(this.options.screenAnchor);
+      pointX = frac.x * vw + posX;
+      pointY = frac.y * vh + posY;
+      pivotX = frac.x;
+      pivotY = frac.y;
+    } else {
+      pointX = posX >= 0 && posX <= 1 ? posX * vw : posX;
+      pointY = posY >= 0 && posY <= 1 ? posY * vh : posY;
+      pivotX = 0.5;
+      pivotY = 0.5;
+    }
+
+    applyViewportPlacement(
+      this._cameraRef.camera as PerspectiveCamera | OrthographicCamera,
+      vw,
+      vh,
+      pointX,
+      pointY,
+      pivotX,
+      pivotY,
+      this._canvas.width,
+      this._canvas.height,
+      this.options.zDistance ?? 1,
+      this.options.screenAnimation,
+      this._animationTime,
+      this._sprite,
+      this.group,
     );
   }
 

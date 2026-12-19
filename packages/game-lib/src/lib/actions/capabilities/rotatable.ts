@@ -13,17 +13,20 @@ export interface RotatableEntity {
 	transformStore?: TransformState;
 }
 
+const _rotQuat = new Quaternion();
+const _rotEuler = new Euler();
+const _rotVec = new Vector3();
+
 function syncImmediateRotation(entity: RotatableEntity): void {
 	if (!entity.group || !entity.transformStore) return;
 
-	entity.group.setRotationFromQuaternion(
-		new Quaternion(
-			entity.transformStore.rotation.x,
-			entity.transformStore.rotation.y,
-			entity.transformStore.rotation.z,
-			entity.transformStore.rotation.w,
-		),
+	_rotQuat.set(
+		entity.transformStore.rotation.x,
+		entity.transformStore.rotation.y,
+		entity.transformStore.rotation.z,
+		entity.transformStore.rotation.w,
 	);
+	entity.group.setRotationFromQuaternion(_rotQuat);
 }
 
 /**
@@ -39,7 +42,8 @@ export function rotateInDirection(entity: RotatableEntity, moveVector: Vector3):
  * Rotate an entity around the Y axis using Euler angles
  */
 export function rotateYEuler(entity: RotatableEntity, amount: number): void {
-	rotateEuler(entity, new Vector3(0, -amount, 0));
+	_rotVec.set(0, -amount, 0);
+	rotateEuler(entity, _rotVec);
 }
 
 /**
@@ -47,13 +51,12 @@ export function rotateYEuler(entity: RotatableEntity, amount: number): void {
  */
 export function rotateEuler(entity: RotatableEntity, rotation: Vector3): void {
 	if (!entity.transformStore) return;
-	const quat = new Quaternion().setFromEuler(
-		new Euler(rotation.x, rotation.y, rotation.z),
-	);
-	entity.transformStore.rotation.w = quat.w;
-	entity.transformStore.rotation.x = quat.x;
-	entity.transformStore.rotation.y = quat.y;
-	entity.transformStore.rotation.z = quat.z;
+	_rotEuler.set(rotation.x, rotation.y, rotation.z);
+	_rotQuat.setFromEuler(_rotEuler);
+	entity.transformStore.rotation.w = _rotQuat.w;
+	entity.transformStore.rotation.x = _rotQuat.x;
+	entity.transformStore.rotation.y = _rotQuat.y;
+	entity.transformStore.rotation.z = _rotQuat.z;
 	entity.transformStore.dirty.rotation = true;
 	syncImmediateRotation(entity);
 }
@@ -224,11 +227,12 @@ export function setRotationDegreesZ(entity: RotatableEntity, z: number): void {
  */
 export function setRotation(entity: RotatableEntity, x: number, y: number, z: number): void {
 	if (!entity.transformStore) return;
-	const quat = new Quaternion().setFromEuler(new Euler(x, y, z));
-	entity.transformStore.rotation.w = quat.w;
-	entity.transformStore.rotation.x = quat.x;
-	entity.transformStore.rotation.y = quat.y;
-	entity.transformStore.rotation.z = quat.z;
+	_rotEuler.set(x, y, z);
+	_rotQuat.setFromEuler(_rotEuler);
+	entity.transformStore.rotation.w = _rotQuat.w;
+	entity.transformStore.rotation.x = _rotQuat.x;
+	entity.transformStore.rotation.y = _rotQuat.y;
+	entity.transformStore.rotation.z = _rotQuat.z;
 	entity.transformStore.dirty.rotation = true;
 	(entity as any)._rotation2DAngle = z;
 	syncImmediateRotation(entity);

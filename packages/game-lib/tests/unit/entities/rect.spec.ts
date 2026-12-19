@@ -31,6 +31,18 @@ function screenBox(rect: any) {
 }
 
 describe('ZylemRect placement', () => {
+	it('moves the hit area with the rendered HUD picture and resets on setup', () => {
+		const rect = createRect({ width: 100, height: 40, screenAnchor: 'top-left' }) as any;
+		attachCamera(rect);
+		rect.options.screenAnimation = { type: 'float', duration: 4, amount: 12 };
+		rect.rectUpdate({ delta: 1 });
+		expect(screenBox(rect).top).toBeCloseTo(12);
+		expect(rect.getScreenRect().top).toBeCloseTo(12 / 600);
+		rect.rectSetup({ camera: rect._cameraRef });
+		rect.rectUpdate({ delta: 0 });
+		expect(screenBox(rect).top).toBeCloseTo(24);
+	});
+
 	it('treats screenPosition as the top-left pixel without a screen anchor', () => {
 		const rect = createRect({ width: 100, height: 40 }) as any;
 		attachCamera(rect);

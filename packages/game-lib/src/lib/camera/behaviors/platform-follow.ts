@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from 'three';
 import type { CameraBehavior, CameraContext, CameraPose } from '../types';
-import { clonePose } from '../smoothing';
+import { copyPoseInto, defaultPose } from '../smoothing';
 
 /** How one axis of the follow focus tracks the target. */
 export type PlatformAxisMode = 'delay' | 'settle' | 'off';
@@ -78,17 +78,19 @@ export function createPlatformFollow(options?: PlatformFollowOptions): CameraBeh
 	const settleLerp = options?.settleLerp ?? 0.08;
 	const lookahead = options?.lookahead ?? 0;
 
-	let focus: Vector3 | null = null;
-	let rest: Vector3 | null = null;
-	let previous: Vector3 | null = null;
+	let initialized = false;
+	const focusPoint = new Vector3();
+	const restPoint = new Vector3();
+	const previousPoint = new Vector3();
 	const slowTime = { x: 0, y: 0, z: 0 };
 	const heading = new Vector3();
 	const travel = new Vector3();
+	const outPoses: [CameraPose, CameraPose] = [defaultPose(), defaultPose()];
+	const outLookAts: [Vector3, Vector3] = [new Vector3(), new Vector3()];
+	let outIndex: 0 | 1 = 0;
 
 	const reset = () => {
-		focus = null;
-		rest = null;
-		previous = null;
+		initialized = false;
 		slowTime.x = slowTime.y = slowTime.z = 0;
 		heading.set(0, 0, 0);
 	};
@@ -104,12 +106,12 @@ export function createPlatformFollow(options?: PlatformFollowOptions): CameraBeh
 			if (!target) return pose;
 
 			const live = target.position;
-			const focusPoint = focus ?? live.clone();
-			const restPoint = rest ?? live.clone();
-			const previousPoint = previous ?? live.clone();
-			focus = focusPoint;
-			rest = restPoint;
-			previous = previousPoint;
+			if (!initialized) {
+				focusPoint.copy(live);
+				restPoint.copy(live);
+				previousPoint.copy(live);
+				initialized = true;
+			}
 
 			const dt = ctx.dt;
 			const invDt = dt > 1e-8 ? 1 / dt : 0;
@@ -118,14 +120,16 @@ export function createPlatformFollow(options?: PlatformFollowOptions): CameraBeh
 
 			if (lookahead > 0) {
 				travel.set(0, 0, 0);
-				for (const axis of AXES) {
+				for (let i = 0; i < 3; i++) {
+					const axis = AXES[i]!;
 					if (axes[axis] !== 'delay') continue;
 					travel[axis] = (live[axis] - previousPoint[axis]) * invDt;
 				}
 				if (travel.lengthSq() > 1e-8) heading.copy(travel).normalize();
 			}
 
-			for (const axis of AXES) {
+			for (let i = 0; i < 3; i++) {
+				const axis = AXES[i]!;
 				const mode = axes[axis];
 				if (mode === 'off') {
 					focusPoint[axis] = live[axis];
@@ -152,7 +156,8 @@ export function createPlatformFollow(options?: PlatformFollowOptions): CameraBeh
 
 			previousPoint.copy(live);
 
-			const result = clonePose(pose);
+			outIndex = outIndex === 0 ? 1 : 0;
+			const result = copyPoseInto(outPoses[outIndex], pose, outLookAts[outIndex]);
 			const dx = focusPoint.x - live.x;
 			const dy = focusPoint.y - live.y;
 			const dz = focusPoint.z - live.z;

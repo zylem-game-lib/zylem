@@ -48,44 +48,51 @@ export class IsometricPerspective implements CameraPerspective {
 	private opts: IsometricDefaults;
 	private initialPosition?: Vector3;
 	private initialLookAt?: Vector3;
+	private readonly _poses: [CameraPose, CameraPose];
+	private _poseIndex: 0 | 1 = 0;
 
 	constructor(options?: IsometricOptions) {
 		const { initialPosition, initialLookAt, ...rest } = options ?? {};
 		this.opts = { ...DEFAULTS, ...rest };
 		this.initialPosition = initialPosition ? toThreeVector3(initialPosition) : undefined;
 		this.initialLookAt = initialLookAt ? toThreeVector3(initialLookAt) : undefined;
+		this._poses = [
+			{ position: new Vector3(), rotation: new Quaternion(), zoom: this.opts.zoom, near: 1, far: 1000, lookAt: new Vector3() },
+			{ position: new Vector3(), rotation: new Quaternion(), zoom: this.opts.zoom, near: 1, far: 1000, lookAt: new Vector3() },
+		];
+	}
+
+	private nextPose(): CameraPose {
+		this._poseIndex = this._poseIndex === 0 ? 1 : 0;
+		const pose = this._poses[this._poseIndex];
+		pose.rotation.identity();
+		pose.zoom = this.opts.zoom;
+		return pose;
 	}
 
 	getBasePose(ctx: CameraContext): CameraPose {
 		const target = ctx.targets[this.opts.targetKey];
 		if (!target) return this.staticPose();
 
-		const lookAt = target.position.clone();
-		const position = lookAt.clone().addScaledVector(ISO_AXIS, this.opts.distance);
-		return this.pose(position, lookAt);
+		const pose = this.nextPose();
+		pose.lookAt!.copy(target.position);
+		pose.position.copy(target.position).addScaledVector(ISO_AXIS, this.opts.distance);
+		return pose;
 	}
 
 	private staticPose(): CameraPose {
+		const pose = this.nextPose();
 		if (this.initialPosition) {
-			return this.pose(
-				this.initialPosition.clone(),
-				this.initialLookAt?.clone() ?? new Vector3(0, 0, 0),
-			);
+			pose.position.copy(this.initialPosition);
+			if (this.initialLookAt) {
+				pose.lookAt!.copy(this.initialLookAt);
+			} else {
+				pose.lookAt!.set(0, 0, 0);
+			}
+			return pose;
 		}
-		return this.pose(
-			ISO_AXIS.clone().multiplyScalar(this.opts.distance),
-			new Vector3(0, 0, 0),
-		);
-	}
-
-	private pose(position: Vector3, lookAt: Vector3): CameraPose {
-		return {
-			position,
-			rotation: new Quaternion(),
-			zoom: this.opts.zoom,
-			near: 1,
-			far: 1000,
-			lookAt,
-		};
+		pose.position.copy(ISO_AXIS).multiplyScalar(this.opts.distance);
+		pose.lookAt!.set(0, 0, 0);
+		return pose;
 	}
 }

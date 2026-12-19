@@ -46,6 +46,8 @@ import type { Action } from '../actions/action';
 import { deepCloneValue, deepMergeValues } from '../core/clone-utils';
 import {
 	BehaviorSlotTable,
+	popSlotAliases,
+	pushSlotAliases,
 	withSlotAliases,
 	type BehaviorHost,
 	type BehaviorSlot,
@@ -1254,38 +1256,83 @@ function wrapBehaviorCallback<T extends Function>(
 		return callback;
 	}
 
-	return ((...args: any[]) => {
-		const previousValues = Array.from(aliases.entries()).map(([source, target]) => ({
+	// Pre-bake alias pairs once at clone time so steady-state frame callbacks
+	// allocate zero arrays, snapshots, or inner closures.
+	const pairs: Array<{
+		sourceRef: BehaviorRef;
+		targetRef: BehaviorRef;
+		savedOptions: any;
+		savedFsm: any;
+		savedHasFsm: boolean;
+	}> = [];
+	for (const [source, target] of aliases.entries()) {
+		pairs.push({
 			sourceRef: source.ref,
-			options: source.ref.options,
-			fsm: source.ref.fsm,
-			hasFSM: Object.prototype.hasOwnProperty.call(source.ref, 'fsm'),
 			targetRef: target.ref,
-		}));
+			savedOptions: undefined,
+			savedFsm: undefined,
+			savedHasFsm: false,
+		});
+	}
+	let depth = 0;
 
-		for (const entry of previousValues) {
-			entry.sourceRef.options = entry.targetRef.options;
+	return function (this: unknown, ...args: any[]) {
+		const isReEntrant = depth > 0;
+		const saved = isReEntrant
+			? pairs.map((p) => ({
+				sourceRef: p.sourceRef,
+				options: p.sourceRef.options,
+				fsm: p.sourceRef.fsm,
+				hasFSM: Object.prototype.hasOwnProperty.call(p.sourceRef, 'fsm'),
+			}))
+			: null;
+
+		for (let i = 0; i < pairs.length; i++) {
+			const entry = pairs[i]!;
+			const sourceRef = entry.sourceRef;
+			if (!isReEntrant) {
+				entry.savedOptions = sourceRef.options;
+				entry.savedFsm = sourceRef.fsm;
+				entry.savedHasFsm = Object.prototype.hasOwnProperty.call(sourceRef, 'fsm');
+			}
+			sourceRef.options = entry.targetRef.options;
 			if (entry.targetRef.fsm === undefined) {
-				delete entry.sourceRef.fsm;
+				delete sourceRef.fsm;
 			} else {
-				entry.sourceRef.fsm = entry.targetRef.fsm;
+				sourceRef.fsm = entry.targetRef.fsm;
 			}
 		}
 
+		depth++;
+		pushSlotAliases(aliases);
 		try {
-			return withSlotAliases(aliases, () => callback(...args));
+			return callback.apply(this, args);
 		} finally {
-			for (let i = previousValues.length - 1; i >= 0; i--) {
-				const entry = previousValues[i];
-				entry.sourceRef.options = entry.options;
-				if (!entry.hasFSM) {
-					delete entry.sourceRef.fsm;
-				} else {
-					entry.sourceRef.fsm = entry.fsm;
+			popSlotAliases();
+			depth--;
+			if (saved) {
+				for (let i = saved.length - 1; i >= 0; i--) {
+					const entry = saved[i]!;
+					entry.sourceRef.options = entry.options;
+					if (!entry.hasFSM) {
+						delete entry.sourceRef.fsm;
+					} else {
+						entry.sourceRef.fsm = entry.fsm;
+					}
+				}
+			} else {
+				for (let i = pairs.length - 1; i >= 0; i--) {
+					const entry = pairs[i]!;
+					entry.sourceRef.options = entry.savedOptions;
+					if (!entry.savedHasFsm) {
+						delete entry.sourceRef.fsm;
+					} else {
+						entry.sourceRef.fsm = entry.savedFsm;
+					}
 				}
 			}
 		}
-	}) as unknown as T;
+	} as unknown as T;
 }
 
 export function finalizeEntityCloneSupport<E extends GameEntity<any>>(

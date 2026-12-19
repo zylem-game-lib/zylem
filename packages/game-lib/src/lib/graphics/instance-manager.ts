@@ -44,6 +44,10 @@ export class InstanceManager {
 	private packs: Map<string, PackGroup> = new Map();
 	private entityToPack: Map<string, string> = new Map();
 	private scene: Object3D | null = null;
+	private readonly scratchMatrix = new Matrix4();
+	private readonly scratchPos = new Vector3();
+	private readonly scratchQuat = new Quaternion();
+	private readonly scratchScale = new Vector3(1, 1, 1);
 
 	/** Default initial capacity for new packs */
 	static DEFAULT_CAPACITY = 128;
@@ -173,10 +177,13 @@ export class InstanceManager {
 	 * Call once per frame after the simulation step and render-buffer sync.
 	 */
 	update(interpolationAlpha = 0): void {
-		const matrix = new Matrix4();
-		const pos = new Vector3();
-		const quat = new Quaternion();
-		const scale = new Vector3(1, 1, 1);
+		if (this.packs.size === 0) return;
+
+		const matrix = this.scratchMatrix;
+		const pos = this.scratchPos;
+		const quat = this.scratchQuat;
+		const scale = this.scratchScale;
+		scale.set(1, 1, 1);
 
 		for (const pack of this.packs.values()) {
 			if (pack.activeIndices.length === 0) continue;

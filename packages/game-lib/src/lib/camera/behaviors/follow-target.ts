@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from 'three';
 import type { CameraBehavior, CameraContext, CameraPose } from '../types';
-import { clonePose } from '../smoothing';
-import { Vec3Input, VEC3_ZERO, toThreeVector3 } from '../../core/vector';
+import { copyPoseInto, defaultPose } from '../smoothing';
+import { Vec3Input, toThreeVector3 } from '../../core/vector';
 
 /**
  * Options for the followTarget behavior.
@@ -45,39 +45,48 @@ export function createFollowTarget(options?: FollowTargetOptions): CameraBehavio
 	};
 
 	// Internal state for smooth interpolation
-	let currentPos: Vector3 | null = null;
+	const currentPos = new Vector3();
+	const desiredPos = new Vector3();
+	let hasCurrentPos = false;
+	const outPoses: [CameraPose, CameraPose] = [defaultPose(), defaultPose()];
+	const outLookAts: [Vector3, Vector3] = [new Vector3(), new Vector3()];
+	let outIndex: 0 | 1 = 0;
 
 	return {
 		priority: 0,
 		enabled: true,
 
 		onAttach() {
-			currentPos = null;
+			hasCurrentPos = false;
 		},
 
 		update(ctx: CameraContext, pose: CameraPose): CameraPose {
 			const target = ctx.targets[opts.targetKey];
 			if (!target) return pose;
 
-			const desiredPos = target.position.clone().add(opts.offset);
-			const result = clonePose(pose);
+			desiredPos.copy(target.position).add(opts.offset);
 
-			if (!currentPos) {
-				currentPos = desiredPos.clone();
+			if (!hasCurrentPos) {
+				currentPos.copy(desiredPos);
+				hasCurrentPos = true;
 			} else {
 				const damping = MathUtils.clamp(opts.lerpFactor, 0, 1);
 				const t = 1 - Math.pow(1 - damping, ctx.dt * 60);
 				currentPos.lerp(desiredPos, t);
 			}
 
+			outIndex = outIndex === 0 ? 1 : 0;
+			const lookAtSlot = outLookAts[outIndex];
+			const result = copyPoseInto(outPoses[outIndex], pose, lookAtSlot);
 			result.position.copy(currentPos);
-			result.lookAt = target.position.clone();
+			lookAtSlot.copy(target.position);
+			result.lookAt = lookAtSlot;
 
 			return result;
 		},
 
 		onDetach() {
-			currentPos = null;
+			hasCurrentPos = false;
 		},
 	};
 }

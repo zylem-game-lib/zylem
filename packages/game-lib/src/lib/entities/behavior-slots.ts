@@ -61,6 +61,16 @@ function resolveSlot(slot: BehaviorSlot): BehaviorSlot {
 	return slot;
 }
 
+/** Push slot aliases onto the active stack without allocating a wrapper closure. */
+export function pushSlotAliases(aliases: ReadonlyMap<BehaviorSlot, BehaviorSlot>): void {
+	slotAliasStack.push(aliases);
+}
+
+/** Pop the most recently pushed slot alias map. */
+export function popSlotAliases(): void {
+	slotAliasStack.pop();
+}
+
 /** Run `callback` with `aliases` substituted for the handles it uses. */
 export function withSlotAliases<T>(
 	aliases: ReadonlyMap<BehaviorSlot, BehaviorSlot>,

@@ -167,6 +167,10 @@ export class CameraManager implements EditorCameraHost {
 	/** Game cameras whose orbit input was suspended for an editor view. */
 	private _suspendedOrbits = new Set<ZylemCamera>();
 
+	/** Reusable camera-pass buckets to avoid per-frame array allocations. */
+	private readonly _rttCameras: ZylemCamera[] = [];
+	private readonly _viewportCameras: ZylemCamera[] = [];
+
 	/** In-flight creation, so a second attach does not build a second set. */
 	private _editorCamerasPromise: Promise<void> | null = null;
 
@@ -474,10 +478,14 @@ export class CameraManager implements EditorCameraHost {
 		// display refresh even when `ZylemGame.step()` is paused.
 		this.updateOrbitingCamerasForRender();
 
-		const rttCameras: ZylemCamera[] = [];
-		const viewportCameras: ZylemCamera[] = [];
+		const rttCameras = this._rttCameras;
+		const viewportCameras = this._viewportCameras;
+		rttCameras.length = 0;
+		viewportCameras.length = 0;
 
-		for (const cam of this._activeCameras) {
+		const activeCameras = this._activeCameras;
+		for (let i = 0; i < activeCameras.length; i++) {
+			const cam = activeCameras[i]!;
 			if (cam.renderTarget) {
 				rttCameras.push(cam);
 			} else {
@@ -486,14 +494,17 @@ export class CameraManager implements EditorCameraHost {
 		}
 
 		// RTT pass first so textures are ready for the viewport pass
-		for (const cam of rttCameras) {
-			this._rendererManager.renderCameraToTarget(scene, cam);
+		for (let i = 0; i < rttCameras.length; i++) {
+			this._rendererManager.renderCameraToTarget(scene, rttCameras[i]!);
 		}
 
 		// Viewport pass renders to the screen canvas
 		if (viewportCameras.length > 0) {
 			this._rendererManager.renderCameras(scene, viewportCameras);
 		}
+
+		rttCameras.length = 0;
+		viewportCameras.length = 0;
 	}
 
 	private updateOrbitingCamerasForRender(): void {

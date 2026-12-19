@@ -1,11 +1,32 @@
 import { InputProvider, AnalogState, ButtonState, InputGamepad } from './input';
-import { compileMapping, mergeAnalogState, mergeButtonState, PropertyPath } from './input-state';
+import {
+	accumulateAnalogState,
+	accumulateButtonState,
+	compileMapping,
+	createInputGamepadState,
+	PropertyPath,
+	resetInputGamepadState,
+} from './input-state';
 import { MouseConfig } from '../game/game-interfaces';
 import { debugState } from '../debug/debug-state';
 import { subscribe } from 'valtio/vanilla';
 
 const DEFAULT_SENSITIVITY = 0.002;
 const PIXELS_PER_WHEEL_LINE = 16;
+
+type MouseAxisProperty = keyof InputGamepad['axes'];
+
+interface CompiledMouseEntry {
+	lowerKey: string;
+	buttonIndex: number;
+	paths: PropertyPath[];
+}
+
+interface CustomMouseAxisEntry {
+	property: MouseAxisProperty;
+	state: AnalogState;
+	value: number;
+}
 
 function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value));
@@ -44,7 +65,17 @@ function resolveGameCanvas(root: HTMLElement): HTMLCanvasElement | null {
 export class MouseProvider implements InputProvider {
 	private buttonStates = new Map<number, ButtonState>();
 	private analogStates = new Map<string, AnalogState>();
-	private compiledMapping: Map<string, PropertyPath[]>;
+	private readonly compiledEntries: CompiledMouseEntry[] = [];
+	private readonly customAxes: CustomMouseAxisEntry[] = [];
+	private readonly customAxisIndex = new Map<string, number>();
+	private readonly output: InputGamepad = createInputGamepadState(1);
+	private readonly pointerSlot: NonNullable<InputGamepad['pointer']> = {
+		x: 0.5,
+		y: 0.5,
+		centerX: 0,
+		centerY: 0,
+	};
+	private readonly wheelSlot: NonNullable<InputGamepad['wheel']> = { x: 0, y: 0 };
 
 	private movementX = 0;
 	private movementY = 0;
@@ -143,7 +174,26 @@ export class MouseProvider implements InputProvider {
 		this.lookMode = config?.lookMode ?? 'delta';
 		this.usePointerLock = config?.pointerLock ?? false;
 		this.captureWheel = config?.wheel ?? false;
-		this.compiledMapping = compileMapping(config?.mapping ?? null);
+		const compiledMapping = compileMapping(config?.mapping ?? null);
+		for (const [key, paths] of compiledMapping.entries()) {
+			const lowerKey = key.toLowerCase();
+			this.compiledEntries.push({
+				lowerKey,
+				buttonIndex: this.buttonIndexForAction(lowerKey),
+				paths,
+			});
+			for (let i = 0; i < paths.length; i++) {
+				const path = paths[i]!;
+				if (path.category === 'axes' && !this.customAxisIndex.has(path.property)) {
+					this.customAxisIndex.set(path.property, this.customAxes.length);
+					this.customAxes.push({
+						property: path.property as MouseAxisProperty,
+						state: { value: 0, held: 0 },
+						value: 0,
+					});
+				}
+			}
+		}
 
 		this.targetElement = targetElement ?? document.body;
 
@@ -224,70 +274,52 @@ export class MouseProvider implements InputProvider {
 	// --- custom mapping ---
 
 	/**
-	 * Applies custom MouseMapping on top of the base input.
+	 * Applies custom MouseMapping on top of the base input with zero per-frame allocations.
 	 * Mouse action keys: 'leftButton', 'rightButton', 'middleButton', 'moveX', 'moveY'.
 	 */
-	private applyCustomMapping(input: Partial<InputGamepad>, delta: number): Partial<InputGamepad> {
-		if (this.compiledMapping.size === 0) return input;
+	private applyCustomMapping(output: InputGamepad, delta: number): void {
+		const entries = this.compiledEntries;
+		if (entries.length === 0) return;
 
-		const axisValues = new Map<string, number>();
+		const customAxes = this.customAxes;
+		for (let i = 0; i < customAxes.length; i++) {
+			customAxes[i]!.value = 0;
+		}
 
-		const mouseActions: Record<string, () => ButtonState | null> = {
-			'leftbutton': () => this.handleMouseButton(0, delta),
-			'rightbutton': () => this.handleMouseButton(2, delta),
-			'middlebutton': () => this.handleMouseButton(1, delta),
-		};
+		for (let i = 0; i < entries.length; i++) {
+			const entry = entries[i]!;
+			const lowerKey = entry.lowerKey;
+			const buttonIndex = entry.buttonIndex;
+			const paths = entry.paths;
 
-		for (const [key, paths] of this.compiledMapping.entries()) {
-			const lowerKey = key.toLowerCase();
-
-			for (const path of paths) {
+			for (let j = 0; j < paths.length; j++) {
+				const path = paths[j]!;
 				if (path.category === 'axes') {
-					if (!axisValues.has(path.property)) {
-						axisValues.set(path.property, 0);
-					}
+					const axisIdx = this.customAxisIndex.get(path.property)!;
 					if (lowerKey === 'movex') {
-						axisValues.set(
-							path.property,
-							axisValues.get(path.property)! + Math.max(-1, Math.min(1, this.movementX * this.sensitivity)) * path.axisDirection!
-						);
+						customAxes[axisIdx]!.value +=
+							Math.max(-1, Math.min(1, this.movementX * this.sensitivity)) * path.axisDirection!;
 					} else if (lowerKey === 'movey') {
-						axisValues.set(
-							path.property,
-							axisValues.get(path.property)! + Math.max(-1, Math.min(1, this.movementY * this.sensitivity)) * path.axisDirection!
-						);
-				} else if (lowerKey in mouseActions && this.mouseButtonDown.has(this.buttonIndexForAction(lowerKey))) {
-					axisValues.set(path.property, axisValues.get(path.property)! + path.axisDirection!);
+						customAxes[axisIdx]!.value +=
+							Math.max(-1, Math.min(1, this.movementY * this.sensitivity)) * path.axisDirection!;
+					} else if (buttonIndex >= 0 && this.mouseButtonDown.has(buttonIndex)) {
+						customAxes[axisIdx]!.value += path.axisDirection!;
 					}
-				} else {
-					const buttonAction = mouseActions[lowerKey];
-					if (buttonAction) {
-						const buttonState = buttonAction();
-						if (buttonState) {
-							const group = ((input as any)[path.category] ??= {});
-							group[path.property] = mergeButtonState(group[path.property], buttonState);
-						}
-					}
+				} else if (buttonIndex >= 0) {
+					const buttonState = this.handleMouseButton(buttonIndex, delta);
+					const group = (output as any)[path.category];
+					accumulateButtonState(group[path.property], buttonState);
 				}
 			}
 		}
 
-		if (axisValues.size > 0) {
-			if (!input.axes) input.axes = {} as any;
-			for (const [axisName, value] of axisValues.entries()) {
-				const stateKey = `custom:${axisName}`;
-				let state = this.analogStates.get(stateKey);
-				if (!state) {
-					state = { value: 0, held: 0 };
-					this.analogStates.set(stateKey, state);
-				}
-				state.value = Math.max(-1, Math.min(1, value));
-				state.held = value !== 0 ? state.held + delta : 0;
-				(input.axes as any)[axisName] = mergeAnalogState((input.axes as any)[axisName], state);
-			}
+		for (let i = 0; i < customAxes.length; i++) {
+			const axis = customAxes[i]!;
+			const val = axis.value;
+			axis.state.value = Math.max(-1, Math.min(1, val));
+			axis.state.held = val !== 0 ? axis.state.held + delta : 0;
+			accumulateAnalogState(output.axes[axis.property], axis.state);
 		}
-
-		return input;
 	}
 
 	private buttonIndexForAction(action: string): number {
@@ -307,42 +339,42 @@ export class MouseProvider implements InputProvider {
 			this.movementY = 0;
 		}
 
-		const zeroAxis: AnalogState = { value: 0, held: 0 };
-		const useDeltaLook = this.lookMode === 'delta';
+		const output = this.output;
+		resetInputGamepadState(output);
 
-		const input: Partial<InputGamepad> = {
-			axes: {
-				Horizontal: zeroAxis,
-				Vertical: zeroAxis,
-				SecondaryHorizontal: useDeltaLook
-					? this.handleMovementAxis('x', delta)
-					: zeroAxis,
-				SecondaryVertical: useDeltaLook
-					? this.handleMovementAxis('y', delta)
-					: zeroAxis,
-			},
-			shoulders: {
-				LTrigger: this.handleMouseButton(0, delta),
-				RTrigger: this.handleMouseButton(2, delta),
-			},
-			pointer: {
-				x: this.pointerX,
-				y: this.pointerY,
-				centerX: this.pointerCenterX,
-				centerY: this.pointerCenterY,
-			},
-		};
+		if (this.lookMode === 'delta') {
+			accumulateAnalogState(output.axes.SecondaryHorizontal, this.handleMovementAxis('x', delta));
+			accumulateAnalogState(output.axes.SecondaryVertical, this.handleMovementAxis('y', delta));
+		}
+
+		accumulateButtonState(output.shoulders.LTrigger, this.handleMouseButton(0, delta));
+		accumulateButtonState(output.shoulders.RTrigger, this.handleMouseButton(2, delta));
+
+		this.pointerSlot.x = this.pointerX;
+		this.pointerSlot.y = this.pointerY;
+		this.pointerSlot.centerX = this.pointerCenterX;
+		this.pointerSlot.centerY = this.pointerCenterY;
+		output.pointer = this.pointerSlot;
 
 		// Reset accumulated movement for this frame
 		if (this.captureWheel) {
-			input.wheel = debugState.enabled ? { x: 0, y: 0 } : { x: this.wheelX, y: this.wheelY };
+			if (debugState.enabled) {
+				this.wheelSlot.x = 0;
+				this.wheelSlot.y = 0;
+			} else {
+				this.wheelSlot.x = this.wheelX;
+				this.wheelSlot.y = this.wheelY;
+			}
+			output.wheel = this.wheelSlot;
 			this.wheelX = 0;
 			this.wheelY = 0;
 		}
+
+		this.applyCustomMapping(output, delta);
 		this.movementX = 0;
 		this.movementY = 0;
 
-		return this.applyCustomMapping(input, delta);
+		return output;
 	}
 
 	getName(): string {

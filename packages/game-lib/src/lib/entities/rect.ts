@@ -24,12 +24,14 @@ import { DebugDelegate } from './delegates/debug';
 import { Vec2Input, VEC2_ZERO, normalizeVec2, toThreeVector2 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
 import {
+  animatedScreenBox,
   anchorFractions,
   anchoredPoint,
-  placeOnViewport,
+  applyViewportPlacement,
   viewportRect,
   viewportSize,
   type ScreenAnchor,
+  type ScreenAnimation,
   type ScreenPoint,
   type ViewportRect,
   type ViewportSize,
@@ -56,6 +58,7 @@ type ZylemRectOptions = GameEntityOptions & {
    * same point, so a `bottom-right` rect sits inside that corner.
    */
   screenAnchor?: ScreenAnchor;
+  screenAnimation?: ScreenAnimation;
   screenPosition?: Vec2Input;
   zDistance?: number;
   /**
@@ -107,6 +110,7 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
   private _texture: CanvasTexture | null = null;
   private _canvas: HTMLCanvasElement | null = null;
   private _ctx: CanvasRenderingContext2D | null = null;
+  private _animationTime = 0;
   private _cameraRef: ZylemCamera | null = null;
   private _lastCanvasW: number = 0;
   private _lastCanvasH: number = 0;
@@ -289,6 +293,7 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
   }
 
   private rectSetup(params: SetupContext<ZylemRectOptions>) {
+    this._animationTime = 0;
     this._cameraRef = (params.camera as unknown) as ZylemCamera | null;
     if (this.options.stickToViewport && this._cameraRef) {
       (this._cameraRef.camera as any).add(this.group);
@@ -340,6 +345,7 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
       }
     }
     if (this.options.stickToViewport && this._cameraRef) {
+      if (this.options.screenAnimation?.type) this._animationTime += params.delta;
       this.updateStickyTransform();
     }
   }
@@ -371,37 +377,84 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
       : { x: 0, y: 0 };
   }
 
+  private screenBox(viewport: ViewportSize) {
+    return animatedScreenBox(
+      this.screenPoint(viewport),
+      { width: this._canvas!.width, height: this._canvas!.height },
+      this.options.screenAnimation,
+      this._animationTime,
+    );
+  }
+
   /** Where the rect is drawn on the viewport, or `null` while it is not pinned to it. */
   getScreenRect(): ViewportRect | null {
     if (!this.options.stickToViewport || !this._cameraRef || !this._canvas) {
       return null;
     }
     const viewport = viewportSize(this._cameraRef);
-    return viewportRect(
-      this.screenPoint(viewport),
-      this.pivot(),
-      { width: this._canvas.width, height: this._canvas.height },
-      viewport,
-    );
+    const { point, size } = this.screenBox(viewport);
+    return viewportRect(point, this.pivot(), size, viewport);
   }
 
   private updateStickyTransform() {
     if (!this._sprite || !this._cameraRef || !this._canvas) return;
-    const viewport = viewportSize(this._cameraRef);
-    const placement = placeOnViewport({
-      camera: this._cameraRef.camera as PerspectiveCamera | OrthographicCamera,
-      viewport,
-      point: this.screenPoint(viewport),
-      pivot: this.pivot(),
-      size: { width: this._canvas.width, height: this._canvas.height },
-      zDistance: this.options.zDistance ?? 1,
-    });
-    this._sprite.scale.set(placement.scale.x, placement.scale.y, 1);
-    if (this._mesh) this._mesh.scale.set(placement.scale.x, placement.scale.y, 1);
-    this.group?.position.set(
-      placement.position.x,
-      placement.position.y,
-      placement.position.z,
+    const vw = Math.max(1, this._cameraRef.screenResolution?.x ?? 1);
+    const vh = Math.max(1, this._cameraRef.screenResolution?.y ?? 1);
+
+    const rawPos = this.options.screenPosition as any;
+    const defPos = rectDefaults.screenPosition as any;
+    const defX: number = defPos?.x ?? 0;
+    const defY: number = defPos?.y ?? 0;
+    let posX: number = defX;
+    let posY: number = defY;
+    if (rawPos != null) {
+      if (Array.isArray(rawPos)) {
+        posX = rawPos[0] ?? defX;
+        posY = rawPos[1] ?? defY;
+      } else {
+        posX = rawPos.x ?? defX;
+        posY = rawPos.y ?? defY;
+      }
+    }
+
+    let pointX = posX;
+    let pointY = posY;
+    if (this.options.screenAnchor && !this.options.bounds) {
+      const frac = anchorFractions(this.options.screenAnchor);
+      pointX = frac.x * vw + posX;
+      pointY = frac.y * vh + posY;
+    }
+
+    let pivotX = 0;
+    let pivotY = 0;
+    if (this.options.anchor != null) {
+      const rawAnchor = this.options.anchor as any;
+      const ax = Array.isArray(rawAnchor) ? (rawAnchor[0] ?? 0) : (rawAnchor.x ?? 0);
+      const ay = Array.isArray(rawAnchor) ? (rawAnchor[1] ?? 0) : (rawAnchor.y ?? 0);
+      pivotX = Math.min(100, Math.max(0, ax)) / 100;
+      pivotY = Math.min(100, Math.max(0, ay)) / 100;
+    } else if (this.options.screenAnchor) {
+      const frac = anchorFractions(this.options.screenAnchor);
+      pivotX = frac.x;
+      pivotY = frac.y;
+    }
+
+    applyViewportPlacement(
+      this._cameraRef.camera as PerspectiveCamera | OrthographicCamera,
+      vw,
+      vh,
+      pointX,
+      pointY,
+      pivotX,
+      pivotY,
+      this._canvas.width,
+      this._canvas.height,
+      this.options.zDistance ?? 1,
+      this.options.screenAnimation,
+      this._animationTime,
+      this._sprite,
+      this.group,
+      this._mesh,
     );
   }
 

@@ -64,9 +64,86 @@ const DEFAULTS: ThirdPersonBaseDefaults = {
 	trailBufferSize: 120,
 };
 
-interface TrailSample {
-	time: number;
-	pos: Vector3;
+/**
+ * Fixed-capacity circular buffer of `(time, x, y, z)` samples for zero-allocation
+ * trailing-delay interpolation.
+ */
+class TrailRingBuffer {
+	readonly capacity: number;
+	readonly times: Float64Array;
+	readonly xs: Float32Array;
+	readonly ys: Float32Array;
+	readonly zs: Float32Array;
+	head = 0;
+	count = 0;
+
+	constructor(capacity: number) {
+		this.capacity = Math.max(2, capacity);
+		this.times = new Float64Array(this.capacity);
+		this.xs = new Float32Array(this.capacity);
+		this.ys = new Float32Array(this.capacity);
+		this.zs = new Float32Array(this.capacity);
+	}
+
+	push(time: number, x: number, y: number, z: number): void {
+		const idx = (this.head + this.count) % this.capacity;
+		this.times[idx] = time;
+		this.xs[idx] = x;
+		this.ys[idx] = y;
+		this.zs[idx] = z;
+		if (this.count < this.capacity) {
+			this.count++;
+		} else {
+			this.head = (this.head + 1) % this.capacity;
+		}
+	}
+
+	trimBefore(minTime: number): void {
+		while (this.count > 1 && this.times[this.head]! < minTime) {
+			this.head = (this.head + 1) % this.capacity;
+			this.count--;
+		}
+	}
+
+	sampleInto(sampleTime: number, out: Vector3): Vector3 {
+		const headIdx = this.head;
+		if (this.times[headIdx]! >= sampleTime) {
+			return out.set(this.xs[headIdx]!, this.ys[headIdx]!, this.zs[headIdx]!);
+		}
+
+		const cap = this.capacity;
+		let prevIdx = headIdx;
+		for (let i = 1; i < this.count; i++) {
+			const currIdx = (headIdx + i) % cap;
+			const tA = this.times[prevIdx]!;
+			const tB = this.times[currIdx]!;
+			if (tA <= sampleTime && sampleTime <= tB) {
+				const span = tB - tA;
+				const t = span > 1e-6 ? (sampleTime - tA) / span : 0;
+				return out.set(
+					this.xs[prevIdx]! + (this.xs[currIdx]! - this.xs[prevIdx]!) * t,
+					this.ys[prevIdx]! + (this.ys[currIdx]! - this.ys[prevIdx]!) * t,
+					this.zs[prevIdx]! + (this.zs[currIdx]! - this.zs[prevIdx]!) * t,
+				);
+			}
+			prevIdx = currIdx;
+		}
+
+		const lastIdx = (headIdx + this.count - 1) % cap;
+		return out.set(this.xs[lastIdx]!, this.ys[lastIdx]!, this.zs[lastIdx]!);
+	}
+}
+
+function createReusablePose(fov: number): CameraPose {
+	return {
+		position: new Vector3(),
+		rotation: new Quaternion(),
+		fov,
+		zoom: 1,
+		near: 0.1,
+		far: 1000,
+		lookAt: new Vector3(),
+	};
 }
 
 /**
@@ -90,8 +167,15 @@ export class ThirdPersonPerspective implements CameraPerspective {
 	private initialPosition?: Vector3;
 	private initialLookAt?: Vector3;
 
-	/** Per-target ring buffers for trailing-delay sampling, keyed by target key. */
-	private _trailBuffers = new Map<string, TrailSample[]>();
+	/** Per-target circular ring buffers for trailing-delay sampling, keyed by target key. */
+	private _trailBuffers = new Map<string, TrailRingBuffer>();
+	private readonly _poses: [CameraPose, CameraPose];
+	private _poseIndex: 0 | 1 = 0;
+	private readonly _trailedScratch = new Vector3();
+	private readonly _multiTrailedScratch: Vector3[] = [];
+	private readonly _centroidScratch = new Vector3();
+	private readonly _baseOffsetScratch = new Vector3();
+	private readonly _dirScratch = new Vector3();
 
 	constructor(options?: ThirdPersonOptions) {
 		const { initialPosition, initialLookAt, ...rest } = options ?? {};
@@ -102,17 +186,35 @@ export class ThirdPersonPerspective implements CameraPerspective {
 		this.initialLookAt = initialLookAt
 			? toThreeVector3(initialLookAt, VEC3_ZERO)
 			: undefined;
+		this._poses = [
+			createReusablePose(this.opts.fov),
+			createReusablePose(this.opts.fov),
+		];
+	}
+
+	private nextPose(): CameraPose {
+		this._poseIndex = this._poseIndex === 0 ? 1 : 0;
+		const pose = this._poses[this._poseIndex];
+		pose.rotation.identity();
+		pose.fov = this.opts.fov;
+		pose.zoom = 1;
+		pose.near = 0.1;
+		pose.far = 1000;
+		return pose;
 	}
 
 	getBasePose(ctx: CameraContext): CameraPose {
-		const targetKeys = Object.keys(ctx.targets);
 		const primary = ctx.targets[this.opts.targetKey];
+		let targetCount = 0;
+		for (const _ in ctx.targets) {
+			targetCount++;
+		}
 
-		if (targetKeys.length === 0 || !primary) {
+		if (targetCount === 0 || !primary) {
 			return this.staticPose();
 		}
 
-		if (targetKeys.length === 1) {
+		if (targetCount === 1) {
 			return this.singleTargetPose(primary.position, ctx, this.opts.targetKey);
 		}
 
@@ -124,59 +226,44 @@ export class ThirdPersonPerspective implements CameraPerspective {
 	 * otherwise fall back to a default pose behind the origin.
 	 */
 	private staticPose(): CameraPose {
+		const pose = this.nextPose();
 		if (this.initialPosition) {
-			return {
-				position: this.initialPosition.clone(),
-				rotation: new Quaternion(),
-				fov: this.opts.fov,
-				zoom: 1,
-				near: 0.1,
-				far: 1000,
-				lookAt: this.initialLookAt?.clone() ?? new Vector3(0, 0, 0),
-			};
+			pose.position.copy(this.initialPosition);
+			if (this.initialLookAt) {
+				pose.lookAt!.copy(this.initialLookAt);
+			} else {
+				pose.lookAt!.set(0, 0, 0);
+			}
+			return pose;
 		}
 
-		const position = new Vector3(
+		pose.position.set(
 			this.opts.shoulderOffset,
 			this.opts.height,
-			this.opts.distance
+			this.opts.distance,
 		);
-		return {
-			position,
-			rotation: new Quaternion(),
-			fov: this.opts.fov,
-			zoom: 1,
-			near: 0.1,
-			far: 1000,
-			lookAt: new Vector3(0, 0, 0),
-		};
+		pose.lookAt!.set(0, 0, 0);
+		return pose;
 	}
 
 	/**
 	 * Single target: position = trailedTarget + offset, lookAt = trailedTarget.
-	 *
-	 * The trailed position lags `targetPos` by `trailDelay` seconds (default
-	 * 100 ms), so transient spikes in target Y (the start of a fall, jump apex)
-	 * don't propagate into the camera every frame. Both `position` and
-	 * `lookAt` are derived from the same trailed point so the relative offset
-	 * is preserved exactly.
 	 */
 	private singleTargetPose(targetPos: Vector3, ctx: CameraContext, targetKey: string): CameraPose {
-		const trailed = this.getTrailedPosition(targetKey, targetPos, ctx.time);
-		const position = new Vector3(
+		const trailed = this.sampleTrailedPositionInto(
+			targetKey,
+			targetPos,
+			ctx.time,
+			this._trailedScratch,
+		);
+		const pose = this.nextPose();
+		pose.position.set(
 			trailed.x + this.opts.shoulderOffset,
 			trailed.y + this.opts.height,
-			trailed.z + this.opts.distance
+			trailed.z + this.opts.distance,
 		);
-		return {
-			position,
-			rotation: new Quaternion(),
-			fov: this.opts.fov,
-			zoom: 1,
-			near: 0.1,
-			far: 1000,
-			lookAt: trailed.clone(),
-		};
+		pose.lookAt!.copy(trailed);
+		return pose;
 	}
 
 	/**
@@ -184,114 +271,75 @@ export class ThirdPersonPerspective implements CameraPerspective {
 	 * distance to frame all targets.
 	 */
 	private multiTargetPose(ctx: CameraContext): CameraPose {
-		const entries = Object.entries(ctx.targets);
-		const trailedPositions = entries.map(
-			([key, t]) => this.getTrailedPosition(key, t.position, ctx.time),
-		);
+		const scratchList = this._multiTrailedScratch;
+		const centroid = this._centroidScratch.set(0, 0, 0);
+		let count = 0;
 
-		// Centroid
-		const centroid = new Vector3();
-		for (const pos of trailedPositions) {
-			centroid.add(pos);
+		for (const key in ctx.targets) {
+			const t = ctx.targets[key];
+			if (!t) continue;
+			let slot = scratchList[count];
+			if (!slot) {
+				slot = new Vector3();
+				scratchList[count] = slot;
+			}
+			this.sampleTrailedPositionInto(key, t.position, ctx.time, slot);
+			centroid.add(slot);
+			count++;
 		}
-		centroid.divideScalar(trailedPositions.length);
+		if (count === 0) return this.staticPose();
+		centroid.divideScalar(count);
 
-		// Max distance from centroid to any target
 		let maxDist = 0;
-		for (const pos of trailedPositions) {
-			const d = centroid.distanceTo(pos);
+		for (let i = 0; i < count; i++) {
+			const d = centroid.distanceTo(scratchList[i]!);
 			if (d > maxDist) maxDist = d;
 		}
 
 		const dynamicDistance = Math.max(
 			maxDist * this.opts.paddingFactor,
-			this.opts.minDistance
+			this.opts.minDistance,
 		);
 
-		// Offset direction from the base offset
-		const baseOffset = new Vector3(
+		const baseOffset = this._baseOffsetScratch.set(
 			this.opts.shoulderOffset,
 			this.opts.height,
-			this.opts.distance
+			this.opts.distance,
 		);
 		const baseLen = baseOffset.length();
-		const dir = baseLen > 0 ? baseOffset.clone().normalize() : new Vector3(0, 0.5, 1).normalize();
+		const dir = baseLen > 0
+			? this._dirScratch.copy(baseOffset).divideScalar(baseLen)
+			: this._dirScratch.set(0, 0.5, 1).normalize();
 
-		const position = centroid.clone().add(dir.multiplyScalar(dynamicDistance));
-
-		// Preserve vertical ratio
+		const pose = this.nextPose();
+		pose.position.copy(centroid).addScaledVector(dir, dynamicDistance);
 		if (baseLen > 0) {
 			const heightRatio = this.opts.height / baseLen;
-			position.y = centroid.y + dynamicDistance * heightRatio;
+			pose.position.y = centroid.y + dynamicDistance * heightRatio;
 		}
-
-		return {
-			position,
-			rotation: new Quaternion(),
-			fov: this.opts.fov,
-			zoom: 1,
-			near: 0.1,
-			far: 1000,
-			lookAt: centroid.clone(),
-		};
+		pose.lookAt!.copy(centroid);
+		return pose;
 	}
 
-	/**
-	 * Push the current target position into the per-target ring buffer and
-	 * return a position interpolated at `now - trailDelay`.
-	 *
-	 * - When `trailDelay` is 0 the call short-circuits and returns `targetPos`
-	 *   unchanged (no allocation, no buffer growth).
-	 * - During the warmup window (the first `trailDelay` seconds of life)
-	 *   the oldest sample is returned so the camera starts from rest rather
-	 *   than snapping to the live target.
-	 */
-	private getTrailedPosition(
+	private sampleTrailedPositionInto(
 		targetKey: string,
 		targetPos: Vector3,
 		now: number,
+		out: Vector3,
 	): Vector3 {
 		const delay = this.opts.trailDelay;
 		if (delay <= 0) {
-			return targetPos;
+			return out.copy(targetPos);
 		}
 
 		let buffer = this._trailBuffers.get(targetKey);
 		if (!buffer) {
-			buffer = [];
+			buffer = new TrailRingBuffer(this.opts.trailBufferSize);
 			this._trailBuffers.set(targetKey, buffer);
 		}
 
-		buffer.push({ time: now, pos: targetPos.clone() });
-
-		const trimBefore = now - delay - 0.05;
-		while (buffer.length > 1 && buffer[0].time < trimBefore) {
-			buffer.shift();
-		}
-		if (buffer.length > this.opts.trailBufferSize) {
-			buffer.splice(0, buffer.length - this.opts.trailBufferSize);
-		}
-
-		const sampleTime = now - delay;
-
-		// Warmup: sampleTime is older than every entry → return the oldest.
-		if (buffer[0].time >= sampleTime) {
-			return buffer[0].pos.clone();
-		}
-
-		// Find the two adjacent entries straddling sampleTime and lerp by time.
-		for (let i = 1; i < buffer.length; i++) {
-			const a = buffer[i - 1];
-			const b = buffer[i];
-			if (a.time <= sampleTime && sampleTime <= b.time) {
-				const span = b.time - a.time;
-				const t = span > 1e-6 ? (sampleTime - a.time) / span : 0;
-				return new Vector3().lerpVectors(a.pos, b.pos, t);
-			}
-		}
-
-		// Fallback: sampleTime is newer than every sample (shouldn't happen
-		// after the push above, but be defensive).
-		return buffer[buffer.length - 1].pos.clone();
+		buffer.push(now, targetPos.x, targetPos.y, targetPos.z);
+		buffer.trimBefore(now - delay - 0.05);
+		return buffer.sampleInto(now - delay, out);
 	}
 }

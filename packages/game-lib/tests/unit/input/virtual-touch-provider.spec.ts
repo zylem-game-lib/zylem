@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as mobile from '../../../src/lib/device/mobile';
+import { InputManager } from '../../../src/lib/input/input-manager';
 import { VirtualTouchProvider } from '../../../src/lib/input/virtual-touch-provider';
 
 function setElementRect(element: HTMLElement, rect: { left: number; top: number; width: number; height: number }): void {
@@ -37,6 +39,7 @@ function createPointerEvent(
 
 describe('VirtualTouchProvider', () => {
 	afterEach(() => {
+		vi.restoreAllMocks();
 		document.body.innerHTML = '';
 	});
 
@@ -174,5 +177,87 @@ describe('VirtualTouchProvider', () => {
 		expect(released.buttons?.A.held).toBe(0);
 
 		provider.dispose();
+	});
+
+	it('reacts to displayRuntime deviceProfile changes and ignores narrow non-touch desktop viewports in auto mode', () => {
+		vi.spyOn(mobile, 'isMobile').mockReturnValue(false);
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+
+		const provider = new VirtualTouchProvider({ enabled: 'auto' }, host, {
+			deviceProfile: 'auto',
+			viewportSize: { width: 800, height: 600 },
+		});
+
+		expect(provider.isConnected()).toBe(false);
+		expect(host.querySelector('[data-zylem-touch-root="true"]')).toBeNull();
+
+		provider.setDisplayRuntime({ deviceProfile: 'mobile', viewportSize: { width: 390, height: 844 } });
+		expect(provider.isConnected()).toBe(true);
+		expect(host.querySelector('[data-zylem-touch-root="true"]')).not.toBeNull();
+
+		provider.setDisplayRuntime({ deviceProfile: 'desktop', viewportSize: { width: 390, height: 844 } });
+		expect(provider.isConnected()).toBe(false);
+		expect(host.querySelector('[data-zylem-touch-root="true"]')).toBeNull();
+
+		provider.dispose();
+	});
+
+	it('dynamically mounts and unmounts on window resize when mobile detection changes', () => {
+		let mobileActive = false;
+		vi.spyOn(mobile, 'isMobile').mockImplementation(() => mobileActive);
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+
+		const provider = new VirtualTouchProvider({ enabled: 'auto' }, host);
+		expect(provider.isConnected()).toBe(false);
+
+		mobileActive = true;
+		window.dispatchEvent(new Event('resize'));
+		expect(provider.isConnected()).toBe(true);
+		expect(host.querySelector('[data-zylem-touch-root="true"]')).not.toBeNull();
+
+		mobileActive = false;
+		window.dispatchEvent(new Event('resize'));
+		expect(provider.isConnected()).toBe(false);
+		expect(host.querySelector('[data-zylem-touch-root="true"]')).toBeNull();
+
+		provider.dispose();
+	});
+
+	it('scales controls proportionally on compact mobile viewports and forwards displayRuntime through InputManager', () => {
+		vi.spyOn(mobile, 'isMobile').mockReturnValue(false);
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+
+		const manager = new InputManager(
+			{
+				p1: {
+					touch: {
+						enabled: 'auto',
+						joysticks: { left: { size: 120, thumbSize: 48, maxDistance: 40 }, right: false },
+						buttons: { A: { size: 72, position: { right: 24, bottom: 32 } } },
+					},
+				},
+			},
+			{ targetElement: host, displayRuntime: { deviceProfile: 'desktop' } },
+		);
+
+		expect(host.querySelector('[data-zylem-touch-root="true"]')).toBeNull();
+
+		manager.setDisplayRuntime({
+			deviceProfile: 'mobile',
+			viewportSize: { width: 344, height: 640 },
+		});
+
+		const root = host.querySelector('[data-zylem-touch-root="true"]') as HTMLElement | null;
+		expect(root).not.toBeNull();
+		const joystick = host.querySelector('[data-zylem-touch-joystick="left"]') as HTMLElement;
+		const buttonA = host.querySelector('[data-zylem-touch-button="A"]') as HTMLElement;
+		// 344 / 430 = 0.8 scale
+		expect(joystick.style.width).toBe('96px');
+		expect(buttonA.style.width).toBe('58px');
+
+		manager.dispose();
 	});
 });

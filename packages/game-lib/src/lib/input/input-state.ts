@@ -66,6 +66,132 @@ export function createInputGamepadState(playerNumber: InputPlayerNumber): InputG
 	};
 }
 
+function resetButtonState(state: ButtonState): void {
+	state.pressed = false;
+	state.released = false;
+	state.held = 0;
+}
+
+function resetAnalogState(state: AnalogState): void {
+	state.value = 0;
+	state.held = 0;
+}
+
+/**
+ * Resets all button, direction, shoulder, axis, pointer, and wheel fields
+ * on a preallocated InputGamepad in place with zero allocations.
+ */
+export function resetInputGamepadState(gamepad: InputGamepad): void {
+	const { buttons, directions, shoulders, axes } = gamepad;
+	resetButtonState(buttons.A);
+	resetButtonState(buttons.B);
+	resetButtonState(buttons.X);
+	resetButtonState(buttons.Y);
+	resetButtonState(buttons.Start);
+	resetButtonState(buttons.Select);
+	resetButtonState(buttons.L);
+	resetButtonState(buttons.R);
+
+	resetButtonState(directions.Up);
+	resetButtonState(directions.Down);
+	resetButtonState(directions.Left);
+	resetButtonState(directions.Right);
+
+	resetButtonState(shoulders.LTrigger);
+	resetButtonState(shoulders.RTrigger);
+
+	resetAnalogState(axes.Horizontal);
+	resetAnalogState(axes.Vertical);
+	resetAnalogState(axes.SecondaryHorizontal);
+	resetAnalogState(axes.SecondaryVertical);
+
+	gamepad.pointer = undefined;
+	gamepad.wheel = undefined;
+}
+
+/** In-place scalar accumulation of ButtonState (zero allocation, no aliasing). */
+export function accumulateButtonState(target: ButtonState, source: ButtonState | undefined): void {
+	if (!source) return;
+	if (source.pressed) target.pressed = true;
+	if (source.released) target.released = true;
+	target.held += source.held;
+}
+
+/** In-place scalar accumulation of AnalogState (zero allocation, no aliasing). */
+export function accumulateAnalogState(target: AnalogState, source: AnalogState | undefined): void {
+	if (!source) return;
+	target.value += source.value;
+	target.held += source.held;
+}
+
+/**
+ * Accumulates a provider's Partial<InputGamepad> into a preallocated target
+ * InputGamepad using preallocated pointer/wheel scratch slots (zero allocation).
+ */
+export function accumulateInputGamepad(
+	target: InputGamepad,
+	source: Partial<InputGamepad>,
+	pointerSlot: NonNullable<InputGamepad['pointer']>,
+	wheelSlot: NonNullable<InputGamepad['wheel']>,
+): void {
+	const sb = source.buttons;
+	if (sb) {
+		const tb = target.buttons;
+		accumulateButtonState(tb.A, sb.A);
+		accumulateButtonState(tb.B, sb.B);
+		accumulateButtonState(tb.X, sb.X);
+		accumulateButtonState(tb.Y, sb.Y);
+		accumulateButtonState(tb.Start, sb.Start);
+		accumulateButtonState(tb.Select, sb.Select);
+		accumulateButtonState(tb.L, sb.L);
+		accumulateButtonState(tb.R, sb.R);
+	}
+
+	const sd = source.directions;
+	if (sd) {
+		const td = target.directions;
+		accumulateButtonState(td.Up, sd.Up);
+		accumulateButtonState(td.Down, sd.Down);
+		accumulateButtonState(td.Left, sd.Left);
+		accumulateButtonState(td.Right, sd.Right);
+	}
+
+	const ss = source.shoulders;
+	if (ss) {
+		const ts = target.shoulders;
+		accumulateButtonState(ts.LTrigger, ss.LTrigger);
+		accumulateButtonState(ts.RTrigger, ss.RTrigger);
+	}
+
+	const sa = source.axes;
+	if (sa) {
+		const ta = target.axes;
+		accumulateAnalogState(ta.Horizontal, sa.Horizontal);
+		accumulateAnalogState(ta.Vertical, sa.Vertical);
+		accumulateAnalogState(ta.SecondaryHorizontal, sa.SecondaryHorizontal);
+		accumulateAnalogState(ta.SecondaryVertical, sa.SecondaryVertical);
+	}
+
+	if (source.pointer) {
+		pointerSlot.x = source.pointer.x;
+		pointerSlot.y = source.pointer.y;
+		pointerSlot.centerX = source.pointer.centerX;
+		pointerSlot.centerY = source.pointer.centerY;
+		target.pointer = pointerSlot;
+	}
+
+	if (source.wheel) {
+		if (!target.wheel) {
+			wheelSlot.x = source.wheel.x;
+			wheelSlot.y = source.wheel.y;
+			target.wheel = wheelSlot;
+		} else {
+			wheelSlot.x += source.wheel.x;
+			wheelSlot.y += source.wheel.y;
+		}
+	}
+}
+
 /**
  * Compiles a keyboard mapping into efficient property paths.
  * This is done once at initialization instead of every frame.

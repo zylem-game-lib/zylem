@@ -2,6 +2,7 @@ import { OrthographicCamera, PerspectiveCamera, Vector2 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import {
+	animatedScreenBox,
 	anchoredPoint,
 	placeOnViewport,
 	viewportSize,
@@ -138,5 +139,24 @@ describe('placeOnViewport', () => {
 		expect(placement.scale.y).toBeCloseTo(0.2);
 		expect(placement.position.x + placement.scale.x / 2).toBeCloseTo(2);
 		expect(placement.position.y - placement.scale.y / 2).toBeCloseTo(-1.5);
+	});
+});
+
+describe('animatedScreenBox', () => {
+	const point = { x: 20, y: 40 };
+	const size = { width: 120, height: 60 };
+
+	it('samples the configured loop from the base position without accumulating drift', () => {
+		const motion = { type: 'float', amount: 10, duration: 4 } as const;
+		expect(animatedScreenBox(point, size, motion, 1).point.y).toBe(30);
+		expect(animatedScreenBox(point, size, motion, 3).point.y).toBe(50);
+		expect(animatedScreenBox(point, size, motion, 4).point.y).toBeCloseTo(40);
+		expect(animatedScreenBox(point, size, { type: 'sway' }, 0.5).point.x).toBe(26);
+		expect(animatedScreenBox(point, size, undefined, 3)).toEqual({ point, size });
+	});
+
+	it('scales both dimensions around the anchor without moving the pivot', () => {
+		const frame = animatedScreenBox(point, size, { type: 'pulse', amount: 25 }, 0.5);
+		expect(frame).toEqual({ point, size: { width: 150, height: 75 } });
 	});
 });

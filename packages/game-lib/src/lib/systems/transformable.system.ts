@@ -1,4 +1,4 @@
-import { Quaternion } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { StageEntity } from '../interfaces/entity';
 import {
 	getBodyRenderPose,
@@ -10,6 +10,15 @@ export type StageSystem = {
 	_world: { interpolationAlpha: number } | null;
 };
 
+type WriteRenderPoseBody = PhysicsPoseReadable & {
+	writeRenderPose?: (
+		alpha: number,
+		outPosition: Vector3,
+		outRotation: Quaternion,
+	) => void;
+};
+
+const _tempPosition = new Vector3();
 const _tempQuaternion = new Quaternion();
 
 /**
@@ -19,9 +28,9 @@ const _tempQuaternion = new Quaternion();
  */
 export function syncRenderPoses(stage: StageSystem): void {
 	const stageEntities = stage._childrenMap;
-	const interpolationSource = stage._world;
+	const alpha = stage._world?.interpolationAlpha ?? 0;
 
-	for (const [, stageEntity] of stageEntities) {
+	for (const stageEntity of stageEntities.values()) {
 		if (!stageEntity?.body || stageEntity.markedForRemoval) {
 			continue;
 		}
@@ -36,32 +45,44 @@ export function syncRenderPoses(stage: StageSystem): void {
 			continue;
 		}
 
-		const body = stageEntity.body;
 		const target = stageEntity.group ?? stageEntity.mesh;
-		const renderPose = target
-			? getBodyRenderPose(body, interpolationSource?.interpolationAlpha ?? 0)
-			: null;
-
-		if (target && renderPose) {
-			target.position.set(
-				renderPose.position.x,
-				renderPose.position.y,
-				renderPose.position.z,
-			);
+		if (!target) {
+			continue;
 		}
+
+		const body = stageEntity.body as WriteRenderPoseBody;
+		if (typeof body.writeRenderPose === 'function') {
+			// Zero-alloc fast path: interpolate directly from shared wasm render
+			// buffers into module-level scratch vectors without heap allocations.
+			body.writeRenderPose(alpha, _tempPosition, _tempQuaternion);
+			target.position.copy(_tempPosition);
+			if (!stageEntity.controlledRotation) {
+				target.setRotationFromQuaternion(_tempQuaternion);
+			}
+			continue;
+		}
+
+		const renderPose = getBodyRenderPose(body, alpha);
+		if (!renderPose) {
+			continue;
+		}
+
+		target.position.set(
+			renderPose.position.x,
+			renderPose.position.y,
+			renderPose.position.z,
+		);
 
 		if (stageEntity.controlledRotation) {
 			continue;
 		}
 
-		if (target && renderPose) {
-			_tempQuaternion.set(
-				renderPose.rotation.x,
-				renderPose.rotation.y,
-				renderPose.rotation.z,
-				renderPose.rotation.w,
-			);
-			target.setRotationFromQuaternion(_tempQuaternion);
-		}
+		_tempQuaternion.set(
+			renderPose.rotation.x,
+			renderPose.rotation.y,
+			renderPose.rotation.z,
+			renderPose.rotation.w,
+		);
+		target.setRotationFromQuaternion(_tempQuaternion);
 	}
 }

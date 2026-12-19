@@ -37,7 +37,6 @@ import { RendererManager, type ZylemPostEffect } from '../camera/renderer-manage
 import { StageDebugDelegate } from './stage-debug-delegate';
 import {
 	finishStageFrame,
-	profileStageFrameSection,
 	beginStageFrameSection,
 	endStageFrameSection,
 } from './stage-frame-profiler';
@@ -150,6 +149,11 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 	private loadingDelegate: StageLoadingDelegate;
 	private entityModelDelegate: StageEntityModelDelegate;
 	private readonly childUpdateParams = {} as UpdateContext<any>;
+	private readonly sceneUpdateParams = { delta: 0 };
+	private readonly syncRenderContext: { _childrenMap: Map<string, any> | null; _world: ZylemWorld | null } = {
+		_childrenMap: null,
+		_world: null,
+	};
 
 	/** Entity management delegate — public for external consumers (debug, transform system). */
 	readonly entityDelegate: StageEntityDelegate;
@@ -416,78 +420,79 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		// Behavior systems run first: they write this frame's inputs into the
 		// wasm runtime (and read last step's snapshots for their handles).
 		// (First `update` arg is unused / reserved.)
-		profileStageFrameSection('behaviorSystems', () => {
-			for (const system of this.entityDelegate.behaviorSystems) {
-				system.update(undefined, delta);
+		beginStageFrameSection('behaviorSystems');
+		const behaviorSystems = this.entityDelegate.behaviorSystems;
+		for (let i = 0; i < behaviorSystems.length; i++) {
+			behaviorSystems[i]!.update(undefined, delta);
+		}
+		endStageFrameSection();
+
+		beginStageFrameSection('entityLoop');
+		const childParams = this.childUpdateParams;
+		childParams.delta = params.delta;
+		childParams.inputs = params.inputs;
+		childParams.globals = params.globals;
+		childParams.camera = params.camera;
+		childParams.stage = params.stage;
+		childParams.game = params.game;
+		for (const child of this.entityDelegate.childrenMap.values()) {
+			childParams.me = child;
+			child.nodeUpdate(childParams);
+
+			// Apply pending transformations after update callbacks
+			const transformable = child as unknown as TransformableEntity;
+			if (transformable.transformStore) {
+				applyTransformChanges(transformable, transformable.transformStore);
 			}
-		});
 
-		profileStageFrameSection('entityLoop', () => {
-			for (const child of this.entityDelegate.childrenMap.values()) {
-				const childParams = this.childUpdateParams;
-				childParams.delta = params.delta;
-				childParams.inputs = params.inputs;
-				childParams.globals = params.globals;
-				childParams.camera = params.camera;
-				childParams.stage = params.stage;
-				childParams.game = params.game;
-				childParams.me = child;
-				child.nodeUpdate(childParams);
-
-				// Apply pending transformations after update callbacks
-				const transformable = child as unknown as TransformableEntity;
-				if (transformable.transformStore) {
-					applyTransformChanges(transformable, transformable.transformStore);
-				}
-
-				if (child.markedForRemoval) {
-					this.entityDelegate.removeEntityByUuid(child.uuid);
-				}
+			if (child.markedForRemoval) {
+				this.entityDelegate.removeEntityByUuid(child.uuid);
 			}
-		});
+		}
+		endStageFrameSection();
 
 		// Step the wasm simulation (fixed timestep + collision dispatch) after
 		// behaviors and entities have written their inputs/intents.
-		profileStageFrameSection('worldUpdate', () => {
-			world.update(params);
-		});
+		beginStageFrameSection('worldUpdate');
+		world.update(params);
+		endStageFrameSection();
 
 		// Behavior systems that need this frame's post-step state (e.g. wasm-side
 		// teleports) run here, before render poses are read.
-		profileStageFrameSection('behaviorPostUpdate', () => {
-			for (const system of this.entityDelegate.behaviorSystems) {
-				(system as PostPhysicsBehaviorSystem).postUpdate?.(undefined, delta);
-			}
-		});
+		beginStageFrameSection('behaviorPostUpdate');
+		for (let i = 0; i < behaviorSystems.length; i++) {
+			(behaviorSystems[i] as PostPhysicsBehaviorSystem).postUpdate?.(undefined, delta);
+		}
+		endStageFrameSection();
 
 		// Sync physics to rendering AFTER the simulation stepped
-		profileStageFrameSection('syncRenderPoses', () => {
-			syncRenderPoses({
-				_childrenMap: this.entityDelegate.childrenMap,
-				_world: world,
-			} as unknown as StageSystem);
-		});
+		beginStageFrameSection('syncRenderPoses');
+		this.syncRenderContext._childrenMap = this.entityDelegate.childrenMap;
+		this.syncRenderContext._world = world;
+		syncRenderPoses(this.syncRenderContext as unknown as StageSystem);
+		endStageFrameSection();
 
 		// Sync managed render paths from the slot-indexed render buffer (pack instancing only).
-		profileStageFrameSection('renderStrategy', () => {
-			this.renderStrategy?.update(world.interpolationAlpha);
-		});
+		beginStageFrameSection('renderStrategy');
+		this.renderStrategy?.update(world.interpolationAlpha);
+		endStageFrameSection();
 
 		// Update cameras here — strictly AFTER transformSystem writes
 		// `group.position` — so follow-cameras read this frame's synced pose,
 		// not the previous frame's. The renderer loop is render-only.
-		profileStageFrameSection('camera', () => {
-			if (this.cameraManagerRef) {
-				this.cameraManagerRef.update(delta);
-			} else {
-				this.cameraRef?.update(delta);
-			}
-		});
+		beginStageFrameSection('camera');
+		if (this.cameraManagerRef) {
+			this.cameraManagerRef.update(delta);
+		} else {
+			this.cameraRef?.update(delta);
+		}
+		endStageFrameSection();
 
-		profileStageFrameSection('scene', () => {
-			scene.updateBackground(this.cameraManagerRef?.primaryCamera?.camera ?? this.cameraRef!.camera, delta);
-			scene.update({ delta });
-		});
+		beginStageFrameSection('scene');
+		scene.updateBackground(this.cameraManagerRef?.primaryCamera?.camera ?? this.cameraRef!.camera, delta);
+		this.sceneUpdateParams.delta = delta;
+		scene.update(this.sceneUpdateParams);
+		endStageFrameSection();
 
 		// After the camera moves, so a strategy pan doesn't leave the preview
 		// a frame behind. The delegate no-ops while the editor owns the pointer.

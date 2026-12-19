@@ -18,13 +18,18 @@ export function createScreenShake(options: ScreenShakeOptions = {}): CameraActio
 	}
 	let elapsed = 0;
 	const position = new Vector3();
+	const delta = { position };
 	return {
 		update({ dt }) {
 			elapsed += Math.max(0, dt);
-			if (elapsed >= duration) return { position: position.set(0, 0, 0) };
+			if (elapsed >= duration) {
+				position.set(0, 0, 0);
+				return delta;
+			}
 			const angle = 2 * Math.PI * frequency * elapsed;
 			const strength = amplitude * (1 - elapsed / duration) ** 2;
-			return { position: position.set(Math.sin(angle), Math.sin(angle * 1.31), 0).multiplyScalar(strength) };
+			position.set(Math.sin(angle), Math.sin(angle * 1.31), 0).multiplyScalar(strength);
+			return delta;
 		},
 		isDone: () => elapsed >= duration,
 	};

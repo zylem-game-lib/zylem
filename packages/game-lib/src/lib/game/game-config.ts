@@ -1,7 +1,7 @@
 import { StageInterface } from "../types";
 import { GameInputConfig } from "./game-interfaces";
 import { AspectRatio, AspectRatioValue } from "../device/aspect-ratio";
-import { isMobile, type ViewportSize } from "../device/mobile";
+import { isMobile, type DeviceProfile, type MobileProfileRuntime, type ViewportSize } from "../device/mobile";
 import { getDisplayAspect, getPresetResolution, parseResolution, RetroPresetKey } from "./game-retro-resolutions";
 import { mergeInputConfigs } from "../input/input-presets";
 import { defaultTouchControls, type DefaultTouchControlsOptions } from "../input-ui";
@@ -17,7 +17,7 @@ export type ResolutionInput =
 	| string
 	| { width: number; height: number }
 	| 'native';
-export type DeviceProfile = 'auto' | 'desktop' | 'mobile';
+export type { DeviceProfile };
 
 /**
  * Sentinel returned by {@link normalizeResolutionInput} when the caller
@@ -31,7 +31,7 @@ type NormalizedResolution =
 	| typeof NATIVE_RESOLUTION_SENTINEL
 	| undefined;
 
-export interface ResolveGameConfigRuntime {
+export interface ResolveGameConfigRuntime extends MobileProfileRuntime {
 	deviceProfile?: DeviceProfile;
 	viewportSize?: ViewportSize;
 }
@@ -98,7 +98,10 @@ export class GameConfig {
 	) { }
 }
 
-function usesMobileProfile(runtime: ResolveGameConfigRuntime = {}): boolean {
+export function usesMobileProfile(
+	runtime: MobileProfileRuntime = {},
+	options: { allowViewportOnly?: boolean } = {},
+): boolean {
 	if (runtime.deviceProfile === 'mobile') {
 		return true;
 	}
@@ -107,14 +110,14 @@ function usesMobileProfile(runtime: ResolveGameConfigRuntime = {}): boolean {
 		return false;
 	}
 
-	if (runtime.viewportSize) {
+	if (options.allowViewportOnly && runtime.viewportSize) {
 		return isMobile({
 			viewportSize: runtime.viewportSize,
 			allowViewportOnly: true,
 		});
 	}
 
-	return isMobile();
+	return isMobile({ viewportSize: runtime.viewportSize });
 }
 
 function ensureContainer(containerId?: string, existing?: HTMLElement | null): HTMLElement {
@@ -267,7 +270,7 @@ export function resolveGameConfig(
 	const containerId = (user?.containerId as string) ?? defaults.containerId;
 	const container = ensureContainer(containerId, user?.container ?? null);
 	const mobileConfig = user?.mobile;
-	const useMobileProfile = usesMobileProfile(runtime);
+	const useMobileProfile = usesMobileProfile(runtime, { allowViewportOnly: true });
 	const activePreset = useMobileProfile
 		? mobileConfig?.preset ?? user?.preset
 		: user?.preset;
@@ -345,15 +348,22 @@ function resolveInternalResolution(
 	return desktopResolution;
 }
 
+export function resolveMobileControlsInput(
+	controlsConfig: GameDeviceConfig['controls'],
+): GameInputConfig | undefined {
+	if (!controlsConfig) return undefined;
+
+	const opts: DefaultTouchControlsOptions =
+		controlsConfig === true ? {} : controlsConfig;
+	return defaultTouchControls('p1', { enabled: 'auto', ...opts });
+}
+
 function resolveInputConfig(
 	base: GameInputConfig | undefined,
 	controlsConfig: GameDeviceConfig['controls'],
 ): GameInputConfig | undefined {
-	if (!controlsConfig) return base;
-
-	const opts: DefaultTouchControlsOptions =
-		controlsConfig === true ? {} : controlsConfig;
-	const touchInput = defaultTouchControls('p1', { enabled: 'auto', ...opts });
+	const touchInput = resolveMobileControlsInput(controlsConfig);
+	if (!touchInput) return base;
 	return mergeInputConfigs(touchInput, base ?? {});
 }
 

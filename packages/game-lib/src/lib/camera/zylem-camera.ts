@@ -97,6 +97,18 @@ export class ZylemCamera {
 	/** Reference to the shared renderer manager (set during setup). */
 	private _rendererManager: RendererManager | null = null;
 
+	// Reusable per-frame CameraContext scratch to avoid steady-state allocations
+	private readonly _contextViewport = { width: 0, height: 0, aspect: 1 };
+	private readonly _contextTargets: Record<string, TransformLike> = {};
+	private readonly _contextTargetSlots: Array<{ position: Vector3; rotation: Quaternion }> = [];
+	private readonly _contextTargetKeys: string[] = [];
+	private readonly _context: CameraContext = {
+		dt: 0,
+		time: 0,
+		viewport: this._contextViewport,
+		targets: this._contextTargets,
+	};
+
 	/** Elapsed time tracker for CameraContext. */
 	private _elapsedTime = 0;
 
@@ -548,30 +560,47 @@ export class ZylemCamera {
 	 * Converts the targets into named transforms for the pipeline.
 	 */
 	private buildContext(delta: number): CameraContext {
-		const targets: Record<string, TransformLike> = {};
+		const targets = this._contextTargets;
+		const slots = this._contextTargetSlots;
+		const keys = this._contextTargetKeys;
+		const count = this.targets.length;
 
-		for (let i = 0; i < this.targets.length; i++) {
-			const entity = this.targets[i];
+		// Remove stale keys if target count decreased or an earlier target lost its transform
+		for (let i = count; i < keys.length; i++) {
+			delete targets[keys[i]!];
+		}
+
+		for (let i = 0; i < count; i++) {
+			const entity = this.targets[i]!;
 			const transform = entity.group ?? entity.mesh;
-			const key = i === 0 ? 'primary' : `target_${i}`;
+			let key = keys[i];
+			if (key === undefined) {
+				key = i === 0 ? 'primary' : `target_${i}`;
+				keys[i] = key;
+			}
 			if (transform) {
-				targets[key] = {
-					position: transform.getWorldPosition(new Vector3()),
-					rotation: transform.getWorldQuaternion(new Quaternion()),
-				};
+				let slot = slots[i];
+				if (!slot) {
+					slot = { position: new Vector3(), rotation: new Quaternion() };
+					slots[i] = slot;
+				}
+				transform.getWorldPosition(slot.position);
+				transform.getWorldQuaternion(slot.rotation);
+				targets[key] = slot;
+			} else if (key in targets) {
+				delete targets[key];
 			}
 		}
 
-		return {
-			dt: delta,
-			time: this._elapsedTime,
-			viewport: {
-				width: this.screenResolution.x,
-				height: this.screenResolution.y,
-				aspect: this.screenResolution.x / this.screenResolution.y,
-			},
-			targets,
-		};
+		const vp = this._contextViewport;
+		vp.width = this.screenResolution.x;
+		vp.height = this.screenResolution.y;
+		vp.aspect = this.screenResolution.x / this.screenResolution.y;
+
+		const ctx = this._context;
+		ctx.dt = delta;
+		ctx.time = this._elapsedTime;
+		return ctx;
 	}
 
 	/**

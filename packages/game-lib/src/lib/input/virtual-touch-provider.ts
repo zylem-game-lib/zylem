@@ -1,4 +1,5 @@
-import { isMobile } from '../device/mobile';
+import { type MobileProfileRuntime } from '../device/mobile';
+import { usesMobileProfile } from '../game/game-config';
 import {
 	VirtualTouchButtonConfig,
 	VirtualTouchButtonSlot,
@@ -7,7 +8,14 @@ import {
 	VirtualTouchJoystickConfig,
 } from '../game/game-interfaces';
 import { AnalogState, ButtonState, InputGamepad, InputProvider } from './input';
-import { mergeAnalogState, mergeButtonState } from './input-state';
+import {
+	accumulateAnalogState,
+	accumulateButtonState,
+	createInputGamepadState,
+	resetInputGamepadState,
+} from './input-state';
+
+const EMPTY_TOUCH_INPUT: Partial<InputGamepad> = Object.freeze({});
 
 type JoystickId = 'left' | 'right';
 type AxisName = 'Horizontal' | 'Vertical' | 'SecondaryHorizontal' | 'SecondaryVertical';
@@ -31,6 +39,8 @@ interface ResolvedJoystickConfig extends VirtualTouchJoystickConfig {
 
 interface ButtonRuntime {
 	slot: VirtualTouchButtonSlot;
+	target: ButtonTarget;
+	state: ButtonState;
 	config: ResolvedButtonConfig;
 	element: HTMLButtonElement;
 	content: HTMLDivElement;
@@ -51,6 +61,12 @@ interface JoystickRuntime {
 	rawY: number;
 	valueX: number;
 	valueY: number;
+	axisXState: AnalogState;
+	axisYState: AnalogState;
+	dirLeftState: ButtonState;
+	dirRightState: ButtonState;
+	dirUpState: ButtonState;
+	dirDownState: ButtonState;
 }
 
 interface ButtonTarget {
@@ -140,12 +156,19 @@ const DEFAULT_TOUCH_JOYSTICKS: Record<JoystickId, VirtualTouchJoystickConfig> = 
 export class VirtualTouchProvider implements InputProvider {
 	private readonly config: VirtualTouchConfig;
 	private readonly targetElement: HTMLElement;
-	private readonly buttonStates = new Map<string, ButtonState>();
-	private readonly analogStates = new Map<string, AnalogState>();
+	private displayRuntime?: MobileProfileRuntime;
 	private readonly buttons = new Map<VirtualTouchButtonSlot, ButtonRuntime>();
+	private readonly buttonList: ButtonRuntime[] = [];
 	private readonly joysticks = new Map<JoystickId, JoystickRuntime>();
+	private readonly joystickList: JoystickRuntime[] = [];
+	private readonly output: InputGamepad = createInputGamepadState(1);
 	private rootElement: HTMLDivElement | null = null;
 	private enabled = false;
+	private controlScale = 1;
+	private coarsePointerMedia: MediaQueryList | null = null;
+	private resizeObserver: ResizeObserver | null = null;
+	private environmentListenersAttached = false;
+	private pointerListenersAttached = false;
 
 	private readonly onPointerMove = (event: PointerEvent) => {
 		for (const joystick of this.joysticks.values()) {
@@ -182,80 +205,79 @@ export class VirtualTouchProvider implements InputProvider {
 		}
 	};
 
-	constructor(config?: VirtualTouchConfig, targetElement?: HTMLElement) {
+	private readonly onEnvironmentChange = () => {
+		this.syncEnabledState();
+	};
+
+	constructor(
+		config?: VirtualTouchConfig,
+		targetElement?: HTMLElement,
+		displayRuntime?: MobileProfileRuntime,
+	) {
 		this.config = config ?? {};
 		this.targetElement = targetElement ?? document.body;
-		this.enabled = this.resolveEnabledState();
+		this.displayRuntime = displayRuntime ? { ...displayRuntime } : undefined;
 
-		if (!this.enabled) return;
+		if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+			this.attachEnvironmentListeners();
+		}
+		this.syncEnabledState();
+	}
 
-		this.mountControls();
-		window.addEventListener('pointermove', this.onPointerMove);
-		window.addEventListener('pointerup', this.onPointerUp);
-		window.addEventListener('pointercancel', this.onPointerUp);
-		window.addEventListener('blur', this.onWindowBlur);
+	setDisplayRuntime(runtime?: MobileProfileRuntime): void {
+		this.displayRuntime = runtime ? { ...runtime } : undefined;
+		this.syncEnabledState();
 	}
 
 	getInput(delta: number): Partial<InputGamepad> {
-		if (!this.enabled) return {};
+		if (!this.enabled) return EMPTY_TOUCH_INPUT;
 
-		const input: Partial<InputGamepad> = {};
+		const output = this.output;
+		resetInputGamepadState(output);
 
-		for (const button of this.buttons.values()) {
+		const buttons = this.buttonList;
+		for (let i = 0; i < buttons.length; i++) {
+			const button = buttons[i]!;
 			// A tap can begin and end between two simulation ticks.
-			const state = this.handleButtonState(`button:${button.slot}`, button.pointerId !== null || button.pendingPress, delta);
-			if (button.pendingPress) state.pressed = true;
+			const isPressed = button.pointerId !== null || button.pendingPress;
+			const state = button.state;
+			state.pressed = (isPressed && state.held === 0) || button.pendingPress;
+			state.released = !isPressed && state.held > 0;
+			state.held = isPressed ? state.held + delta : 0;
 			button.pendingPress = false;
-			this.assignButtonState(input, this.resolveButtonTarget(button.slot), state);
+			this.accumulateButtonTarget(output, button.target, state);
 		}
 
-		for (const joystick of this.joysticks.values()) {
-			const horizontal = this.handleAnalogState(`joystick:${joystick.id}:x`, joystick.valueX, delta);
-			const vertical = this.handleAnalogState(`joystick:${joystick.id}:y`, joystick.valueY, delta);
-			this.assignAxisState(input, joystick.config.horizontalAxis, horizontal);
-			this.assignAxisState(input, joystick.config.verticalAxis, vertical);
+		const joysticks = this.joystickList;
+		for (let i = 0; i < joysticks.length; i++) {
+			const joystick = joysticks[i]!;
+			const axX = joystick.axisXState;
+			axX.value = joystick.valueX;
+			axX.held = joystick.valueX !== 0 ? axX.held + delta : 0;
+			accumulateAnalogState(output.axes[joystick.config.horizontalAxis], axX);
+
+			const axY = joystick.axisYState;
+			axY.value = joystick.valueY;
+			axY.held = joystick.valueY !== 0 ? axY.held + delta : 0;
+			accumulateAnalogState(output.axes[joystick.config.verticalAxis], axY);
 
 			if (joystick.config.emitDirections) {
-				this.assignButtonState(
-					input,
-					this.resolveButtonTarget('Left'),
-					this.handleButtonState(
-						`joystick:${joystick.id}:left`,
-						joystick.valueX <= -joystick.config.directionThreshold,
-						delta,
-					),
-				);
-				this.assignButtonState(
-					input,
-					this.resolveButtonTarget('Right'),
-					this.handleButtonState(
-						`joystick:${joystick.id}:right`,
-						joystick.valueX >= joystick.config.directionThreshold,
-						delta,
-					),
-				);
-				this.assignButtonState(
-					input,
-					this.resolveButtonTarget('Up'),
-					this.handleButtonState(
-						`joystick:${joystick.id}:up`,
-						joystick.valueY <= -joystick.config.directionThreshold,
-						delta,
-					),
-				);
-				this.assignButtonState(
-					input,
-					this.resolveButtonTarget('Down'),
-					this.handleButtonState(
-						`joystick:${joystick.id}:down`,
-						joystick.valueY >= joystick.config.directionThreshold,
-						delta,
-					),
-				);
+				const threshold = joystick.config.directionThreshold;
+				this.updateButtonStateInPlace(joystick.dirLeftState, joystick.valueX <= -threshold, delta);
+				accumulateButtonState(output.directions.Left, joystick.dirLeftState);
+
+				this.updateButtonStateInPlace(joystick.dirRightState, joystick.valueX >= threshold, delta);
+				accumulateButtonState(output.directions.Right, joystick.dirRightState);
+
+				this.updateButtonStateInPlace(joystick.dirUpState, joystick.valueY <= -threshold, delta);
+				accumulateButtonState(output.directions.Up, joystick.dirUpState);
+
+				this.updateButtonStateInPlace(joystick.dirDownState, joystick.valueY >= threshold, delta);
+				accumulateButtonState(output.directions.Down, joystick.dirDownState);
 			}
 		}
 
-		return input;
+		return output;
 	}
 
 	getName(): string {
@@ -267,17 +289,95 @@ export class VirtualTouchProvider implements InputProvider {
 	}
 
 	dispose(): void {
-		window.removeEventListener('pointermove', this.onPointerMove);
-		window.removeEventListener('pointerup', this.onPointerUp);
-		window.removeEventListener('pointercancel', this.onPointerUp);
-		window.removeEventListener('blur', this.onWindowBlur);
+		this.detachEnvironmentListeners();
+		this.unmountControls();
+		this.enabled = false;
+	}
 
+	private attachEnvironmentListeners(): void {
+		if (this.environmentListenersAttached) return;
+		this.environmentListenersAttached = true;
+
+		window.addEventListener('resize', this.onEnvironmentChange);
+		window.addEventListener('orientationchange', this.onEnvironmentChange);
+
+		if (typeof window.matchMedia === 'function') {
+			const media = window.matchMedia('(pointer: coarse)');
+			if (media && typeof media.addEventListener === 'function') {
+				media.addEventListener('change', this.onEnvironmentChange);
+				this.coarsePointerMedia = media;
+			}
+		}
+
+		if (typeof ResizeObserver !== 'undefined' && this.targetElement) {
+			this.resizeObserver = new ResizeObserver(this.onEnvironmentChange);
+			this.resizeObserver.observe(this.targetElement);
+		}
+	}
+
+	private detachEnvironmentListeners(): void {
+		if (!this.environmentListenersAttached) return;
+		this.environmentListenersAttached = false;
+
+		if (typeof window !== 'undefined') {
+			window.removeEventListener('resize', this.onEnvironmentChange);
+			window.removeEventListener('orientationchange', this.onEnvironmentChange);
+		}
+		if (this.coarsePointerMedia && typeof this.coarsePointerMedia.removeEventListener === 'function') {
+			this.coarsePointerMedia.removeEventListener('change', this.onEnvironmentChange);
+		}
+		this.coarsePointerMedia = null;
+		this.resizeObserver?.disconnect();
+		this.resizeObserver = null;
+	}
+
+	private attachPointerListeners(): void {
+		if (this.pointerListenersAttached) return;
+		this.pointerListenersAttached = true;
+		window.addEventListener('pointermove', this.onPointerMove);
+		window.addEventListener('pointerup', this.onPointerUp);
+		window.addEventListener('pointercancel', this.onPointerUp);
+		window.addEventListener('blur', this.onWindowBlur);
+	}
+
+	private detachPointerListeners(): void {
+		if (!this.pointerListenersAttached) return;
+		this.pointerListenersAttached = false;
+		if (typeof window !== 'undefined') {
+			window.removeEventListener('pointermove', this.onPointerMove);
+			window.removeEventListener('pointerup', this.onPointerUp);
+			window.removeEventListener('pointercancel', this.onPointerUp);
+			window.removeEventListener('blur', this.onWindowBlur);
+		}
+	}
+
+	private syncEnabledState(): void {
+		const nextEnabled = this.resolveEnabledState();
+		if (nextEnabled === this.enabled) {
+			if (this.enabled) {
+				this.updateResponsiveLayout();
+			}
+			return;
+		}
+
+		this.enabled = nextEnabled;
+		if (this.enabled) {
+			this.mountControls();
+			this.attachPointerListeners();
+			this.updateResponsiveLayout();
+		} else {
+			this.unmountControls();
+		}
+	}
+
+	private unmountControls(): void {
+		this.detachPointerListeners();
 		this.rootElement?.remove();
 		this.rootElement = null;
 		this.buttons.clear();
+		this.buttonList.length = 0;
 		this.joysticks.clear();
-		this.buttonStates.clear();
-		this.analogStates.clear();
+		this.joystickList.length = 0;
 	}
 
 	private resolveEnabledState(): boolean {
@@ -286,7 +386,7 @@ export class VirtualTouchProvider implements InputProvider {
 		}
 		if (this.config.enabled === true) return true;
 		if (this.config.enabled === false) return false;
-		return isMobile();
+		return usesMobileProfile(this.displayRuntime, { allowViewportOnly: false });
 	}
 
 	private mountControls(): void {
@@ -294,7 +394,10 @@ export class VirtualTouchProvider implements InputProvider {
 		this.rootElement.className = 'zylem-virtual-touch';
 		this.rootElement.dataset.zylemTouchRoot = 'true';
 		this.rootElement.style.position = 'absolute';
-		this.rootElement.style.inset = '0';
+		this.rootElement.style.top = 'env(safe-area-inset-top, 0px)';
+		this.rootElement.style.right = 'env(safe-area-inset-right, 0px)';
+		this.rootElement.style.bottom = 'env(safe-area-inset-bottom, 0px)';
+		this.rootElement.style.left = 'env(safe-area-inset-left, 0px)';
 		this.rootElement.style.pointerEvents = 'none';
 		this.rootElement.style.touchAction = 'none';
 		this.rootElement.style.userSelect = 'none';
@@ -315,6 +418,37 @@ export class VirtualTouchProvider implements InputProvider {
 		}
 
 		this.targetElement.appendChild(this.rootElement);
+	}
+
+	private updateResponsiveLayout(): void {
+		if (!this.rootElement) return;
+
+		const rect = this.rootElement.getBoundingClientRect?.();
+		const width = rect?.width || this.displayRuntime?.viewportSize?.width || window.innerWidth || 0;
+		const height = rect?.height || this.displayRuntime?.viewportSize?.height || window.innerHeight || 0;
+
+		const widthScale = width > 0 ? Math.min(1, width / 430) : 1;
+		const heightScale = height > 0 ? Math.min(1, height / 420) : 1;
+		const nextScale = Math.max(0.72, Math.min(1, widthScale, heightScale));
+
+		this.controlScale = nextScale;
+
+		for (const button of this.buttons.values()) {
+			const scaledSize = Math.round(button.config.size * nextScale);
+			button.element.style.width = `${scaledSize}px`;
+			button.element.style.height = `${scaledSize}px`;
+			applyScaledPosition(button.element, button.config.position, nextScale);
+		}
+
+		for (const joystick of this.joysticks.values()) {
+			const scaledSize = Math.round(joystick.config.size * nextScale);
+			const scaledThumb = Math.round(joystick.config.thumbSize * nextScale);
+			joystick.element.style.width = `${scaledSize}px`;
+			joystick.element.style.height = `${scaledSize}px`;
+			joystick.thumb.style.width = `${scaledThumb}px`;
+			joystick.thumb.style.height = `${scaledThumb}px`;
+			applyScaledPosition(joystick.element, joystick.config.position, nextScale);
+		}
 	}
 
 	private resolveButtons(): Array<[VirtualTouchButtonSlot, ResolvedButtonConfig]> {
@@ -432,6 +566,8 @@ export class VirtualTouchProvider implements InputProvider {
 
 		const runtime: ButtonRuntime = {
 			slot,
+			target: this.resolveButtonTarget(slot),
+			state: { pressed: false, released: false, held: 0 },
 			config,
 			element: button,
 			content,
@@ -439,6 +575,7 @@ export class VirtualTouchProvider implements InputProvider {
 			pendingPress: false,
 		};
 		this.buttons.set(slot, runtime);
+		this.buttonList.push(runtime);
 
 		return button;
 	}
@@ -496,8 +633,15 @@ export class VirtualTouchProvider implements InputProvider {
 			rawY: 0,
 			valueX: 0,
 			valueY: 0,
+			axisXState: { value: 0, held: 0 },
+			axisYState: { value: 0, held: 0 },
+			dirLeftState: { pressed: false, released: false, held: 0 },
+			dirRightState: { pressed: false, released: false, held: 0 },
+			dirUpState: { pressed: false, released: false, held: 0 },
+			dirDownState: { pressed: false, released: false, held: 0 },
 		};
 		this.joysticks.set(id, runtime);
+		this.joystickList.push(runtime);
 
 		element.addEventListener('pointerdown', (event) => {
 			if (!isTouchPointerEvent(event)) return;
@@ -515,60 +659,31 @@ export class VirtualTouchProvider implements InputProvider {
 		return element;
 	}
 
-	private handleButtonState(key: string, isPressed: boolean, delta: number): ButtonState {
-		let state = this.buttonStates.get(key);
-		if (!state) {
-			state = { pressed: false, released: false, held: 0 };
-			this.buttonStates.set(key, state);
-		}
-
+	private updateButtonStateInPlace(state: ButtonState, isPressed: boolean, delta: number): void {
 		state.pressed = isPressed && state.held === 0;
 		state.released = !isPressed && state.held > 0;
 		state.held = isPressed ? state.held + delta : 0;
-
-		return state;
 	}
 
-	private handleAnalogState(key: string, value: number, delta: number): AnalogState {
-		let state = this.analogStates.get(key);
-		if (!state) {
-			state = { value: 0, held: 0 };
-			this.analogStates.set(key, state);
-		}
-
-		state.value = value;
-		state.held = value !== 0 ? state.held + delta : 0;
-
-		return state;
-	}
-
-	private assignAxisState(input: Partial<InputGamepad>, axis: AxisName, state: AnalogState): void {
-		if (!input.axes) input.axes = {} as InputGamepad['axes'];
-		input.axes[axis] = mergeAnalogState(input.axes[axis], state);
-	}
-
-	private assignButtonState(input: Partial<InputGamepad>, target: ButtonTarget, state: ButtonState): void {
+	private accumulateButtonTarget(output: InputGamepad, target: ButtonTarget, state: ButtonState): void {
 		if (target.category === 'buttons') {
-			input.buttons ??= {} as InputGamepad['buttons'];
-			input.buttons[target.property as keyof InputGamepad['buttons']] = mergeButtonState(
-				input.buttons[target.property as keyof InputGamepad['buttons']],
+			accumulateButtonState(
+				output.buttons[target.property as keyof InputGamepad['buttons']],
 				state,
 			);
 			return;
 		}
 
 		if (target.category === 'directions') {
-			input.directions ??= {} as InputGamepad['directions'];
-			input.directions[target.property as keyof InputGamepad['directions']] = mergeButtonState(
-				input.directions[target.property as keyof InputGamepad['directions']],
+			accumulateButtonState(
+				output.directions[target.property as keyof InputGamepad['directions']],
 				state,
 			);
 			return;
 		}
 
-		input.shoulders ??= {} as InputGamepad['shoulders'];
-		input.shoulders[target.property as keyof InputGamepad['shoulders']] = mergeButtonState(
-			input.shoulders[target.property as keyof InputGamepad['shoulders']],
+		accumulateButtonState(
+			output.shoulders[target.property as keyof InputGamepad['shoulders']],
 			state,
 		);
 	}
@@ -592,7 +707,7 @@ export class VirtualTouchProvider implements InputProvider {
 		const deltaX = clientX - joystick.centerX;
 		const deltaY = clientY - joystick.centerY;
 		const distance = Math.hypot(deltaX, deltaY);
-		const limit = joystick.config.maxDistance;
+		const limit = Math.max(1, joystick.config.maxDistance * this.controlScale);
 		const clampFactor = distance > limit && distance > 0 ? limit / distance : 1;
 
 		joystick.rawX = deltaX * clampFactor;
@@ -665,6 +780,28 @@ function applyStyleObject(element: HTMLElement, styles?: object): void {
 		} else {
 			(element.style as any)[key] = normalized;
 		}
+	}
+}
+
+function applyScaledPosition(element: HTMLElement, position?: object, scale = 1): void {
+	if (!position) return;
+
+	for (const [key, value] of Object.entries(position as Record<string, string | number | undefined>)) {
+		if (value === undefined || value === null) continue;
+
+		if (key === 'top' || key === 'right' || key === 'bottom' || key === 'left') {
+			if (typeof value === 'number') {
+				(element.style as any)[key] = `${Math.round(value * scale)}px`;
+				continue;
+			}
+			const pxMatch = /^(-?\d+(?:\.\d+)?)px$/.exec(value.trim());
+			if (pxMatch) {
+				(element.style as any)[key] = `${Math.round(Number(pxMatch[1]) * scale)}px`;
+				continue;
+			}
+		}
+
+		(element.style as any)[key] = String(value);
 	}
 }
 

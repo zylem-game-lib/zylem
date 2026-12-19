@@ -54,12 +54,26 @@ export class SecondPersonPerspective implements CameraPerspective {
 	private opts: SecondPersonDefaults;
 	private initialPosition?: Vector3;
 	private initialLookAt?: Vector3;
+	private readonly _poses: [CameraPose, CameraPose];
+	private _poseIndex: 0 | 1 = 0;
 
 	constructor(options?: SecondPersonOptions) {
 		const { initialPosition, initialLookAt, ...rest } = options ?? {};
 		this.opts = { ...DEFAULTS, ...rest };
 		this.initialPosition = initialPosition ? toThreeVector3(initialPosition) : undefined;
 		this.initialLookAt = initialLookAt ? toThreeVector3(initialLookAt) : undefined;
+		this._poses = [
+			{ position: new Vector3(), rotation: new Quaternion(), fov: this.opts.fov, near: 0.1, far: 1000, lookAt: new Vector3() },
+			{ position: new Vector3(), rotation: new Quaternion(), fov: this.opts.fov, near: 0.1, far: 1000, lookAt: new Vector3() },
+		];
+	}
+
+	private nextPose(): CameraPose {
+		this._poseIndex = this._poseIndex === 0 ? 1 : 0;
+		const pose = this._poses[this._poseIndex];
+		pose.rotation.identity();
+		pose.fov = this.opts.fov;
+		return pose;
 	}
 
 	getBasePose(ctx: CameraContext): CameraPose {
@@ -67,43 +81,36 @@ export class SecondPersonPerspective implements CameraPerspective {
 			?? (this.opts.anchorKey === 'anchor' ? ctx.targets.target_1 : undefined);
 		if (!anchor) return this.staticPose();
 
-		const position = new Vector3(
+		const pose = this.nextPose();
+		pose.position.set(
 			anchor.position.x,
 			anchor.position.y + this.opts.eyeHeight,
 			anchor.position.z,
 		);
 		const subject = ctx.targets[this.opts.subjectKey];
-		const lookAt = subject
-			? subject.position.clone()
-			: position.clone().add(this.anchorForward(anchor.rotation));
+		if (subject) {
+			pose.lookAt!.copy(subject.position);
+		} else {
+			_forward.set(0, 0, -1);
+			if (anchor.rotation) _forward.applyQuaternion(anchor.rotation);
+			pose.lookAt!.copy(pose.position).add(_forward);
+		}
 
-		return {
-			position,
-			rotation: new Quaternion(),
-			fov: this.opts.fov,
-			near: 0.1,
-			far: 1000,
-			lookAt,
-		};
+		return pose;
 	}
 
 	private staticPose(): CameraPose {
-		const position = this.initialPosition?.clone() ?? new Vector3(0, this.opts.eyeHeight, 0);
-		const lookAt = this.initialLookAt?.clone() ?? position.clone().add(new Vector3(0, 0, -1));
-		return {
-			position,
-			rotation: new Quaternion(),
-			fov: this.opts.fov,
-			near: 0.1,
-			far: 1000,
-			lookAt,
-		};
-	}
-
-	/** Anchor forward in world space. Three.js objects look down −Z. */
-	private anchorForward(rotation: Quaternion | undefined): Vector3 {
-		_forward.set(0, 0, -1);
-		if (rotation) _forward.applyQuaternion(rotation);
-		return _forward.clone();
+		const pose = this.nextPose();
+		if (this.initialPosition) {
+			pose.position.copy(this.initialPosition);
+		} else {
+			pose.position.set(0, this.opts.eyeHeight, 0);
+		}
+		if (this.initialLookAt) {
+			pose.lookAt!.copy(this.initialLookAt);
+		} else {
+			pose.lookAt!.set(pose.position.x, pose.position.y, pose.position.z - 1);
+		}
+		return pose;
 	}
 }

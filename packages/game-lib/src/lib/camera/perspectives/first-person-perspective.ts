@@ -86,6 +86,11 @@ export class FirstPersonPerspective implements CameraPerspective {
 
 	// --- Vertical (Y) smoothing state ---
 	private _smoothedY: number | null = null;
+	private readonly _poses: [CameraPose, CameraPose] = [
+		{ position: new Vector3(), rotation: new Quaternion(), fov: 75, near: 0.1, far: 1000 },
+		{ position: new Vector3(), rotation: new Quaternion(), fov: 75, near: 0.1, far: 1000 },
+	];
+	private _poseIndex: 0 | 1 = 0;
 
 	constructor(options?: FirstPersonOptions) {
 		const { initialPosition, initialLookAt, ...rest } = options ?? {};
@@ -170,32 +175,28 @@ export class FirstPersonPerspective implements CameraPerspective {
 	// --- CameraPerspective interface ---
 
 	getBasePose(ctx: CameraContext): CameraPose {
-		const position = this.computePosition(ctx);
-		const rotation = this.computeRotation(position, ctx.dt);
+		this._poseIndex = this._poseIndex === 0 ? 1 : 0;
+		const pose = this._poses[this._poseIndex];
+		this.computePositionInto(ctx, pose.position);
+		this.computeRotationInto(pose.position, ctx.dt, pose.rotation);
 		this._currentFov = this.lerpFov(ctx.dt);
-
-		return {
-			position,
-			rotation,
-			fov: this._currentFov,
-			near: 0.1,
-			far: 1000,
-		};
+		pose.fov = this._currentFov;
+		return pose;
 	}
 
 	// --- Private helpers ---
 
-	private computePosition(ctx: CameraContext): Vector3 {
+	private computePositionInto(ctx: CameraContext, out: Vector3): Vector3 {
 		const target = ctx.targets[this.opts.targetKey];
 		if (target) {
 			const rawY = target.position.y + this.opts.eyeHeight;
 			const smoothedY = this.smoothVertical(rawY, ctx.dt);
-			return new Vector3(target.position.x, smoothedY, target.position.z);
+			return out.set(target.position.x, smoothedY, target.position.z);
 		}
 		if (this.initialPosition) {
-			return this.initialPosition.clone();
+			return out.copy(this.initialPosition);
 		}
-		return new Vector3(0, this.opts.eyeHeight, 0);
+		return out.set(0, this.opts.eyeHeight, 0);
 	}
 
 	/**
@@ -218,9 +219,9 @@ export class FirstPersonPerspective implements CameraPerspective {
 		return this._smoothedY;
 	}
 
-	private computeRotation(eyePosition: Vector3, dt: number): Quaternion {
-		const yawPitchQuat = new Quaternion().setFromEuler(
-			new Euler(this._pitch, this._yaw, 0, 'YXZ'),
+	private computeRotationInto(eyePosition: Vector3, dt: number, out: Quaternion): Quaternion {
+		const yawPitchQuat = _quatYawPitch.setFromEuler(
+			_euler.set(this._pitch, this._yaw, 0, 'YXZ'),
 		);
 
 		if (!this._rotationInitialized) {
@@ -240,12 +241,12 @@ export class FirstPersonPerspective implements CameraPerspective {
 
 				const t = 1 - Math.pow(1 - Math.min(this._lookAtLerpSpeed * dt, 1), 1);
 				this._currentRotation.slerp(desiredQuat, MathUtils.clamp(t, 0, 1));
-				return this._currentRotation.clone();
+				return out.copy(this._currentRotation);
 			}
 		}
 
 		this._currentRotation.copy(yawPitchQuat);
-		return yawPitchQuat;
+		return out.copy(yawPitchQuat);
 	}
 
 	private lerpFov(dt: number): number {
@@ -272,4 +273,5 @@ export class FirstPersonPerspective implements CameraPerspective {
 // Reusable temporaries (avoid per-frame allocations)
 const _vec3 = new Vector3();
 const _quat = new Quaternion();
+const _quatYawPitch = new Quaternion();
 const _euler = new Euler();

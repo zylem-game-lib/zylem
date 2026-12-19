@@ -16,6 +16,7 @@ import { BaseGlobals, GameInputConfig, ZylemGameConfig } from './game-interfaces
 import {
 	GameConfig,
 	resolveGameConfig,
+	resolveMobileControlsInput,
 	type ResolveGameConfigRuntime,
 } from './game-config';
 import { AspectRatioDelegate } from '../device/aspect-ratio';
@@ -166,6 +167,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		this.inputManager = new InputManager(config.input, {
 			targetElement: this.gameCanvas?.getOverlayContainer(),
 			mouseTargetElement: this.gameCanvas?.container,
+			displayRuntime: this.displayRuntime,
 		});
 		this.loadDebugOptions(options);
 		this.setGlobals(options);
@@ -305,6 +307,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		this.resolvedConfig = nextConfig;
 		this.rendererObserver.setConfig(nextConfig);
 		this.gameCanvas?.setAspectRatio(nextConfig.aspectRatio);
+		this.inputManager.setDisplayRuntime(this.displayRuntime);
 		this.publishGameConfig();
 	}
 
@@ -532,9 +535,14 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 	/**
 	 * Update the game-level global input config and re-apply to the current stage.
+	 * Preserves any built-in `mobile.controls` declared on the game config as a
+	 * base layer so runtime keyboard/mouse swaps do not drop virtual touch controls.
 	 */
 	setGlobalInputConfig(config: GameInputConfig): void {
-		this.globalInputConfig = config;
+		const mobileControls = resolveMobileControlsInput((this.sourceOptions as any)?.mobile?.controls);
+		this.globalInputConfig = mobileControls
+			? mergeInputConfigs(mobileControls, config)
+			: config;
 		const stage = this.currentStage();
 		if (stage) {
 			this.applyInputConfig(stage);

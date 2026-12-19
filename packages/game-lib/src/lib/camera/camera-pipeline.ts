@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import type {
 	CameraPerspective,
 	CameraBehavior,
@@ -6,7 +7,13 @@ import type {
 	CameraPose,
 	CameraPipelineState,
 } from './types';
-import { defaultPose, clonePose, applyDelta, smoothPose } from './smoothing';
+import {
+	defaultPose,
+	clonePose,
+	copyPoseInto,
+	applyDeltaInPlace,
+	smoothPoseInPlace,
+} from './smoothing';
 import { CameraWaypointQueue, type CameraWaypoints } from './camera-waypoints';
 
 /**
@@ -21,8 +28,10 @@ export class CameraPipeline {
 	/** Active perspective (exactly one at a time). */
 	perspective: CameraPerspective | null = null;
 
-	/** Keyed behaviors, sorted by priority each frame. */
+	/** Keyed behaviors, sorted by priority when modified. */
 	private behaviors: Map<string, CameraBehavior> = new Map();
+	private sortedBehaviorsCache: [string, CameraBehavior][] = [];
+	private behaviorsDirty = false;
 	private pendingAttachments = new Set<string>();
 	private context?: CameraContext;
 	private readonly waypoints = new CameraWaypointQueue();
@@ -30,11 +39,20 @@ export class CameraPipeline {
 	/** Active transient actions. Expired actions are auto-removed. */
 	private actions: CameraAction[] = [];
 
-	/** The desired pose after perspective + behaviors + actions. */
-	private _desiredPose: CameraPose = defaultPose();
+	/** Reusable fallback base pose when no perspective is attached. */
+	private readonly _fallbackPose: CameraPose = defaultPose();
+
+	/** Reusable scratch pose for applying actions without mutating perspective/behavior poses. */
+	private readonly _actionPose: CameraPose = defaultPose();
+	private readonly _actionLookAt = new Vector3();
+
+	/** The desired pose after perspective + behaviors + waypoints. */
+	private readonly _desiredPose: CameraPose = defaultPose();
+	private readonly _desiredLookAt = new Vector3();
 
 	/** The smoothed final pose committed to the Three.js camera. */
-	private _finalPose: CameraPose = defaultPose();
+	private readonly _finalPose: CameraPose = defaultPose();
+	private readonly _finalLookAt = new Vector3();
 
 	/** Whether the pipeline has run at least once (prevents lerp from origin on first frame). */
 	private _initialized = false;
@@ -58,14 +76,29 @@ export class CameraPipeline {
 	run(ctx: CameraContext): CameraPose {
 		this.context = ctx;
 		// 1. Base pose from perspective
-		let pose: CameraPose = this.perspective
-			? this.perspective.getBasePose(ctx)
-			: defaultPose();
+		let pose: CameraPose;
+		if (this.perspective) {
+			pose = this.perspective.getBasePose(ctx);
+		} else {
+			pose = this._fallbackPose;
+			pose.position.set(0, 0, 10);
+			pose.rotation.identity();
+			pose.fov = 75;
+			pose.zoom = 1;
+			pose.near = 0.1;
+			pose.far = 1000;
+			pose.lookAt = undefined;
+		}
 
 		// 2. Behaviors in priority order (low -> high)
 		const sorted = this.getSortedBehaviors();
-		for (const [key, behavior] of sorted) {
-			if (this.pendingAttachments.delete(key)) behavior.onAttach?.(ctx);
+		for (let i = 0; i < sorted.length; i++) {
+			const entry = sorted[i]!;
+			const key = entry[0];
+			const behavior = entry[1];
+			if (this.pendingAttachments.size > 0 && this.pendingAttachments.delete(key)) {
+				behavior.onAttach?.(ctx);
+			}
 			if (behavior.enabled === false) continue;
 			pose = behavior.update(ctx, pose);
 		}
@@ -73,24 +106,27 @@ export class CameraPipeline {
 		if (waypointPose) pose = waypointPose;
 
 		// Store desired pose (before actions and smoothing)
-		this._desiredPose = clonePose(pose);
+		copyPoseInto(this._desiredPose, pose, this._desiredLookAt);
 
 		// 3. Actions apply additive deltas; expired ones are removed
-		for (let i = this.actions.length - 1; i >= 0; i--) {
-			const action = this.actions[i];
-			const delta = action.update(ctx);
-			pose = applyDelta(pose, delta);
-			if (action.isDone(ctx)) {
-				this.actions.splice(i, 1);
+		if (this.actions.length > 0) {
+			pose = copyPoseInto(this._actionPose, pose, this._actionLookAt);
+			for (let i = this.actions.length - 1; i >= 0; i--) {
+				const action = this.actions[i]!;
+				const delta = action.update(ctx);
+				applyDeltaInPlace(pose, delta);
+				if (action.isDone(ctx)) {
+					this.actions.splice(i, 1);
+				}
 			}
 		}
 
 		// 4. Smoothing: interpolate from previous final pose toward computed pose
 		if (!this._initialized || waypointPose) {
-			this._finalPose = clonePose(pose);
+			copyPoseInto(this._finalPose, pose, this._finalLookAt);
 			this._initialized = true;
 		} else {
-			this._finalPose = smoothPose(this._finalPose, pose, this.damping, ctx.dt);
+			smoothPoseInPlace(this._finalPose, pose, this.damping, ctx.dt, this._finalLookAt);
 		}
 
 		return this._finalPose;
@@ -107,6 +143,7 @@ export class CameraPipeline {
 		if (existing === behavior) return;
 		this.removeBehavior(key, ctx);
 		this.behaviors.set(key, behavior);
+		this.behaviorsDirty = true;
 		if (ctx) {
 			this.context = ctx;
 			behavior.onAttach?.(ctx);
@@ -121,6 +158,7 @@ export class CameraPipeline {
 		if (!existing) return false;
 		const wasPending = this.pendingAttachments.delete(key);
 		this.behaviors.delete(key);
+		this.behaviorsDirty = true;
 		if (!wasPending && ctx) existing.onDetach?.(ctx);
 		return true;
 	}
@@ -181,8 +219,12 @@ export class CameraPipeline {
 	// ─── Internal helpers ──────────────────────────────────────────────────
 
 	private getSortedBehaviors(): [string, CameraBehavior][] {
-		return Array.from(this.behaviors.entries()).sort(
-			([, a], [, b]) => (a.priority ?? 0) - (b.priority ?? 0)
-		);
+		if (this.behaviorsDirty) {
+			this.sortedBehaviorsCache = Array.from(this.behaviors.entries()).sort(
+				([, a], [, b]) => (a.priority ?? 0) - (b.priority ?? 0),
+			);
+			this.behaviorsDirty = false;
+		}
+		return this.sortedBehaviorsCache;
 	}
 }

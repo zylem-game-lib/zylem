@@ -1,6 +1,8 @@
 import { MathUtils, Vector3 } from 'three';
 import type { CameraBehavior, CameraContext, CameraPose } from '../types';
-import { clonePose } from '../smoothing';
+import { copyPoseInto, defaultPose } from '../smoothing';
+
+const EMPTY_PAN_INPUT: StrategyPanInput = Object.freeze({});
 
 /**
  * Pointer for edge scrolling.
@@ -57,7 +59,7 @@ export interface StrategyPanBehavior extends CameraBehavior {
  * whose up vector is −Z.
  */
 export function createStrategyPan(options?: StrategyPanOptions): StrategyPanBehavior {
-	const sampleInput = options?.sampleInput ?? ((): StrategyPanInput => ({}));
+	const sampleInput = options?.sampleInput ?? (() => EMPTY_PAN_INPUT);
 	const edgeMargin = MathUtils.clamp(options?.edgeMargin ?? 0.08, 0, 0.5);
 	const edgeSpeed = options?.edgeSpeed ?? 12;
 	const panSpeed = options?.panSpeed ?? 16;
@@ -66,10 +68,14 @@ export function createStrategyPan(options?: StrategyPanOptions): StrategyPanBeha
 
 	let followKey: string | null = options?.followKey ?? null;
 	let followSuspended = false;
-	let focus: Vector3 | null = null;
+	const focusPoint = new Vector3();
+	let hasFocus = false;
+	const outPoses: [CameraPose, CameraPose] = [defaultPose(), defaultPose()];
+	const outLookAts: [Vector3, Vector3] = [new Vector3(), new Vector3()];
+	let outIndex: 0 | 1 = 0;
 
 	const reset = () => {
-		focus = null;
+		hasFocus = false;
 		followSuspended = false;
 	};
 
@@ -86,17 +92,27 @@ export function createStrategyPan(options?: StrategyPanOptions): StrategyPanBeha
 
 		update(ctx: CameraContext, pose: CameraPose): CameraPose {
 			const framed = pose.lookAt ?? pose.position;
-			const focusPoint = focus ?? framed.clone();
-			focus = focusPoint;
+			if (!hasFocus) {
+				focusPoint.copy(framed);
+				hasFocus = true;
+			}
 
-			const input = sampleInput() ?? {};
+			const input = sampleInput() ?? EMPTY_PAN_INPUT;
 			const panX = input.pan?.x ?? 0;
 			const panY = input.pan?.y ?? 0;
-			const edge = edgeIntent(input.pointer, edgeMargin);
+			const ptr = input.pointer;
+			let edgeX = 0;
+			let edgeY = 0;
+			if (ptr && edgeMargin > 0) {
+				const ux = ptr.centered ? (ptr.x + 1) / 2 : ptr.x;
+				const uy = ptr.centered ? (ptr.y + 1) / 2 : ptr.y;
+				edgeX = edgeAxis(ux, edgeMargin);
+				edgeY = edgeAxis(uy, edgeMargin);
+			}
 			const manual = Math.abs(panX) > 0.01
 				|| Math.abs(panY) > 0.01
-				|| edge.x !== 0
-				|| edge.y !== 0;
+				|| edgeX !== 0
+				|| edgeY !== 0;
 
 			if (manual && breakFollowOnPan) followSuspended = true;
 
@@ -107,11 +123,12 @@ export function createStrategyPan(options?: StrategyPanOptions): StrategyPanBeha
 				focusPoint.z = MathUtils.lerp(focusPoint.z, follow.position.z, t);
 			} else {
 				// +pan.y is screen up, which is world −Z for a top-down camera.
-				focusPoint.x += (panX * panSpeed + edge.x * edgeSpeed) * ctx.dt;
-				focusPoint.z += (-panY * panSpeed + edge.y * edgeSpeed) * ctx.dt;
+				focusPoint.x += (panX * panSpeed + edgeX * edgeSpeed) * ctx.dt;
+				focusPoint.z += (-panY * panSpeed + edgeY * edgeSpeed) * ctx.dt;
 			}
 
-			const result = clonePose(pose);
+			outIndex = outIndex === 0 ? 1 : 0;
+			const result = copyPoseInto(outPoses[outIndex], pose, outLookAts[outIndex]);
 			const dx = focusPoint.x - framed.x;
 			const dz = focusPoint.z - framed.z;
 			result.position.x += dx;
@@ -122,24 +139,6 @@ export function createStrategyPan(options?: StrategyPanOptions): StrategyPanBeha
 			}
 			return result;
 		},
-	};
-}
-
-/**
- * Edge intent in −1..1.
- * `x` is screen right (+1) / left (−1). `y` is screen down (+1) / up (−1),
- * so the caller maps screen-down onto +Z.
- */
-function edgeIntent(
-	pointer: StrategyPointer | undefined,
-	margin: number,
-): { x: number; y: number } {
-	if (!pointer || margin <= 0) return { x: 0, y: 0 };
-	const x = pointer.centered ? (pointer.x + 1) / 2 : pointer.x;
-	const y = pointer.centered ? (pointer.y + 1) / 2 : pointer.y;
-	return {
-		x: edgeAxis(x, margin),
-		y: edgeAxis(y, margin),
 	};
 }
 
