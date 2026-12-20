@@ -52,7 +52,7 @@ stage.onUpdate(({ inputs }) => {
 
 ## Sprite cursors
 
-Set `input.cursor` once on the game. Each key names a state and each value is an image URL. When the mouse enters a Zylem hover or droppable area, the game uses `hover`. Holding the primary button selects `pressed`. A stage can replace just the states it needs.
+Set `input.cursor` on the game to map states to images or sprite sheet frames. Moving over a Zylem hover or droppable area selects `hover`. Holding the primary button selects `pressed`. A stage can replace individual states.
 
 ```ts
 import { createGame, createStage } from '@zylem/game-lib/core';
@@ -64,6 +64,13 @@ const game = createGame({
 			default: '/ui/arrow.png',
 			hover: '/ui/hand.png',
 			pressed: '/ui/grab.png',
+			loading: {
+				sheet: '/ui/spinner.png',
+				frames: [[0, 0, 32, 32], [32, 0, 32, 32], [64, 0, 32, 32], [96, 0, 32, 32]],
+				size: [24, 24],
+				hotspot: [12, 12],
+				frameMs: 90,
+			},
 			aim: { file: '/ui/reticle.png', hotspot: [12, 12] },
 		},
 	},
@@ -73,7 +80,11 @@ await game.start();
 
 Call `harbor.setCursorState('aim')` when entering aim mode and `harbor.setCursorState(null)` when leaving it. A named state takes priority over `pressed`, then `hover`, then `default`. The cursor uses the first available image in that order. The system pointer stays visible while every matching image is loading or unavailable.
 
-The image draws at its intrinsic size. Its hotspot is the click point measured from its top-left corner in CSS pixels and defaults to `[0, 0]`. The sprite appears over the game canvas and yields to pointer lock, touch input, and the editor tools. Set `input: { cursor: false }` on a stage to use the system pointer there. Both the game and the active stage also accept this configuration through `setInputConfiguration`.
+Use `sheet` for an atlas. Each entry in `frames` is `[x, y, width, height]` in source pixels from the top left. A single rectangle displays a still pose. Multiple rectangles loop in order every `frameMs` milliseconds per frame (default 100). The optional `size` sets the displayed width and height in CSS pixels. By default a frame or whole image draws at its intrinsic size. Measure the click point, `hotspot`, from the displayed top left in CSS pixels. It defaults to `[0, 0]`.
+
+The destination stage's `loading` sprite takes priority during startup and stage changes, including the closing and opening of a transition cover. Animation continues while the mouse is still and the simulation is paused. Once loading finishes or fails, the active stage's cursor resumes.
+
+The cursor appears over the game canvas and yields to pointer lock, touch input and editor tools. Set `input: { cursor: false }` on a stage to use the system pointer there. Both game and stage accept this configuration through `setInputConfiguration`.
 
 ## Pitfalls
 
@@ -87,5 +98,6 @@ The image draws at its intrinsic size. Its hotspot is the click point measured f
 - [useScreenCenterLook](/docs/api/input/functions/useScreenCenterLook)
 - [useMouse](/docs/api/input/functions/useMouse)
 - [SpriteCursorConfig](/docs/api/core/interfaces/SpriteCursorConfig)
+- [CursorSheet](/docs/api/core/interfaces/CursorSheet)
 - [screenCenterLookTargets](/docs/api/input/functions/screenCenterLookTargets)
 - [screenCenterLookDeltas](/docs/api/input/functions/screenCenterLookDeltas)

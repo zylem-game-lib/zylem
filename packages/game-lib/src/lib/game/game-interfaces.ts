@@ -100,14 +100,29 @@ export interface GameInputPlayerConfig {
 	includeDefaults?: boolean;
 }
 
-/** An image URL, optionally paired with its click point in CSS pixels from the top left. @public */
-export type CursorSprite = string | { file: string; hotspot?: readonly [number, number] };
+/** A single crop or a looping sequence from an image atlas. @public */
+export interface CursorSheet {
+	sheet: string;
+	/** Source rectangles in playback order, measured in image pixels from the top left. */
+	frames: readonly (readonly [x: number, y: number, width: number, height: number])[];
+	/** Display width and height in CSS pixels. Defaults to the source frame dimensions. */
+	size?: readonly [width: number, height: number];
+	/** Click point from the displayed frame's top left, in CSS pixels. */
+	hotspot?: readonly [x: number, y: number];
+	/** Milliseconds per frame for animated cursors. Defaults to 100. */
+	frameMs?: number;
+}
+
+/** A whole image or a sequence of sprite sheet frames. @public */
+export type CursorSprite = string | { file: string; hotspot?: readonly [number, number] } | CursorSheet;
 
 /** Sprites for automatic pointer states and any names passed to stage.setCursorState(). @public */
 export interface SpriteCursorConfig {
 	default?: CursorSprite;
 	hover?: CursorSprite;
 	pressed?: CursorSprite;
+	/** Shown while loading a stage, including covered transitions. */
+	loading?: CursorSprite;
 	[state: string]: CursorSprite | undefined;
 }
 

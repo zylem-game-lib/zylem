@@ -7,6 +7,13 @@ const game = createGame({
 			default: '/ui/arrow.png',
 			hover: '/ui/hand.png',
 			pressed: '/ui/grab.png',
+			loading: {
+				sheet: '/ui/spinner.png',
+				frames: [[0, 0, 32, 32], [32, 0, 32, 32], [64, 0, 32, 32], [96, 0, 32, 32]],
+				size: [24, 24],
+				hotspot: [12, 12],
+				frameMs: 90,
+			},
 			aim: { file: '/ui/reticle.png', hotspot: [12, 12] },
 		},
 	},

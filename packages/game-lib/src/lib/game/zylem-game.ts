@@ -12,6 +12,7 @@ import { Timer } from '../core/three-addons/Timer';
 import { ZylemCamera } from '~/lib/camera/zylem-camera';
 import { RendererManager } from '../camera/renderer-manager';
 import { Stage } from '../stage/stage';
+import type { StageConfigLike } from '../stage/stage-config';
 import { BaseGlobals, GameInputConfig, ZylemGameConfig } from './game-interfaces';
 import {
 	GameConfig,
@@ -367,6 +368,10 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		this.loadInFlight = true;
 		let coverCompleted = false;
 		try {
+			// A cover can be interactive before the next renderer or stage exists.
+			const { cursor } = this.inputFor(stage);
+			if (cursor && cursor.loading) this.applyCursor(stage, cursor);
+			else this.spriteCursor?.configure(false);
 			const outgoing = this.currentStage();
 			if (transition?.cover && outgoing && this.gameCanvas && this.hasStarted) {
 				const cover = new StageCover(this.gameCanvas, transition.cover, resolveStageTransition(transition));
@@ -378,6 +383,14 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			}
 		} finally {
 			this.loadInFlight = false;
+			const active = this.currentStage();
+			if (active) {
+				this.applyCursor(active, this.inputFor(active).cursor);
+			} else {
+				// A failed initial load has no stage to own the cursor's listeners.
+				this.spriteCursor?.dispose();
+				this.spriteCursor = undefined;
+			}
 		}
 		if (coverCompleted) transition?.onComplete?.();
 	}
@@ -510,27 +523,32 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		this.cutscenePreview.stageReady();
 	}
 
-	/**
-	 * Merges game-level global input config with the stage's per-stage overrides
-	 * and reconfigures the InputManager.
-	 */
-	applyInputConfig(stage: Stage): void {
-		const merged = mergeInputConfigs(
+	private inputFor(stage: Stage): GameInputConfig {
+		const options = stage.options[0] as StageConfigLike | undefined;
+		return mergeInputConfigs(
 			this.globalInputConfig ?? {},
-			stage.wrappedStage?.state?.input ?? {},
+			stage.wrappedStage?.state?.input ?? options?.input ?? {},
 			stage.inputConfig ?? {},
 		);
+	}
+
+	applyInputConfig(stage: Stage): void {
+		const merged = this.inputFor(stage);
 		this.inputManager.configure(merged, this.stageCover !== null);
-		if (merged.cursor !== undefined && this.gameCanvas && this.spriteCursor?.canvas !== this.gameCanvas.canvas) {
-			this.spriteCursor?.dispose();
-			this.spriteCursor = new SpriteCursor(this.gameCanvas.canvas, this.gameCanvas.getOverlayContainer());
+		if (!this.loadInFlight) this.applyCursor(stage, merged.cursor);
+	}
+
+	private applyCursor(stage: Stage, config: GameInputConfig['cursor']): void {
+		const display = this.gameCanvas;
+		if (!config || !display || this.isDisposed) {
+			this.spriteCursor?.configure(false);
+			return;
 		}
-		if (this.spriteCursor) {
-			const pointer = stage.wrappedStage?.pointerDelegate;
-			if (this.spriteCursor.position) pointer?.setPointerPosition(this.spriteCursor.position);
-			this.spriteCursor.setState(stage.cursorState, pointer?.isHovering ?? false);
-			this.spriteCursor.configure(merged.cursor ?? false);
-		}
+		const cursor = this.spriteCursor ??= new SpriteCursor(display.canvas, display.getOverlayContainer());
+		const pointer = stage.wrappedStage?.pointerDelegate;
+		cursor.configure(config, this.loadInFlight ? display.container : display.canvas);
+		if (!this.loadInFlight && cursor.position) pointer?.setPointerPosition(cursor.position);
+		cursor.setState(this.loadInFlight ? 'loading' : stage.cursorState, pointer?.isHovering ?? false);
 	}
 
 	/**
@@ -557,7 +575,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	}
 
 	private unloadStage(current: Stage) {
-		this.spriteCursor?.configure(false);
+		if (!this.loadInFlight) this.spriteCursor?.configure(false);
 		this.clearEntityThumbnailWiring();
 		entityThumbnailCache.clear();
 
@@ -759,7 +777,9 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		const currentStage = this.currentStage();
 		if (!currentStage) return;
 		currentStage.wrappedStage!.outOfLoop();
-		this.spriteCursor?.setState(currentStage.cursorState, currentStage.wrappedStage!.pointerDelegate.isHovering);
+		if (!this.loadInFlight) {
+			this.spriteCursor?.setState(currentStage.cursorState, currentStage.wrappedStage!.pointerDelegate.isHovering);
+		}
 	}
 
 	getStage(id: string) {

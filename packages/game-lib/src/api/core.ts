@@ -9,6 +9,7 @@ export { createGame, Game } from '../lib/game/game';
 export type { GameLoadingEvent } from '../lib/game/game-loading-delegate';
 /** @public */
 export type {
+	CursorSheet,
 	CursorSprite,
 	GameInputConfig,
 	GameInputPlayerConfig,

@@ -32,6 +32,17 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value));
 }
 
+function buttonToButtonsMask(button: number): number {
+	switch (button) {
+		case 0: return 1;
+		case 1: return 4;
+		case 2: return 2;
+		case 3: return 8;
+		case 4: return 16;
+		default: return 0;
+	}
+}
+
 function resolveGameCanvas(root: HTMLElement): HTMLCanvasElement | null {
 	if (root instanceof HTMLCanvasElement) {
 		return root;
@@ -119,7 +130,38 @@ export class MouseProvider implements InputProvider {
 
 	// --- bound event handlers ---
 
+	private reconcileButtons(buttonsMask: number | undefined): void {
+		if (this.mouseButtonDown.size === 0 || typeof buttonsMask !== 'number') return;
+		for (const button of this.mouseButtonDown) {
+			const mask = buttonToButtonsMask(button);
+			if (mask !== 0 && (buttonsMask & mask) === 0) {
+				this.mouseButtonDown.delete(button);
+			}
+		}
+	}
+
+	private clearHeldState = () => {
+		this.mouseButtonDown.clear();
+		this.movementX = 0;
+		this.movementY = 0;
+		this.wheelX = 0;
+		this.wheelY = 0;
+	};
+
+	private onVisibilityChange = () => {
+		if (typeof document !== 'undefined' && document.hidden) {
+			this.clearHeldState();
+		}
+	};
+
+	private onDocumentMouseLeave = () => {
+		if (!this.isLocked) {
+			this.clearHeldState();
+		}
+	};
+
 	private onMouseMove = (e: MouseEvent) => {
+		this.reconcileButtons(e.buttons);
 		this.updatePointerPosition(e.clientX, e.clientY);
 
 		if (debugState.enabled || this.lookMode === 'screenCenter') {
@@ -166,7 +208,11 @@ export class MouseProvider implements InputProvider {
 	};
 
 	private onPointerLockChange = () => {
-		this.isLocked = document.pointerLockElement === this.targetElement;
+		const locked = document.pointerLockElement === this.targetElement;
+		if (this.isLocked && !locked) {
+			this.clearHeldState();
+		}
+		this.isLocked = locked;
 	};
 
 	constructor(config?: MouseConfig, targetElement?: HTMLElement) {
@@ -197,12 +243,17 @@ export class MouseProvider implements InputProvider {
 
 		this.targetElement = targetElement ?? document.body;
 
-		// Listen for movement on `window` so deltas are still received during
-		// pointer lock (and even if the cursor leaves the target element). This
-		// mirrors `KeyboardProvider`'s window-based listener pattern.
+		// Listen for movement and button release on `window` so deltas and releases
+		// are still received during pointer lock or when the cursor leaves the target.
 		window.addEventListener('mousemove', this.onMouseMove);
+		window.addEventListener('mouseup', this.onMouseUp);
+		window.addEventListener('blur', this.clearHeldState);
+		window.addEventListener('pagehide', this.clearHeldState);
+		if (typeof document !== 'undefined') {
+			document.addEventListener('visibilitychange', this.onVisibilityChange);
+			document.documentElement?.addEventListener('mouseleave', this.onDocumentMouseLeave);
+		}
 		this.targetElement.addEventListener('mousedown', this.onMouseDown);
-		this.targetElement.addEventListener('mouseup', this.onMouseUp);
 		this.targetElement.addEventListener('contextmenu', this.onContextMenu);
 		if (this.captureWheel) this.targetElement.addEventListener('wheel', this.onWheel, { passive: false });
 
@@ -219,8 +270,14 @@ export class MouseProvider implements InputProvider {
 	/** Removes all event listeners and cleans up state. */
 	dispose(): void {
 		window.removeEventListener('mousemove', this.onMouseMove);
+		window.removeEventListener('mouseup', this.onMouseUp);
+		window.removeEventListener('blur', this.clearHeldState);
+		window.removeEventListener('pagehide', this.clearHeldState);
+		if (typeof document !== 'undefined') {
+			document.removeEventListener('visibilitychange', this.onVisibilityChange);
+			document.documentElement?.removeEventListener('mouseleave', this.onDocumentMouseLeave);
+		}
 		this.targetElement.removeEventListener('mousedown', this.onMouseDown);
-		this.targetElement.removeEventListener('mouseup', this.onMouseUp);
 		this.targetElement.removeEventListener('contextmenu', this.onContextMenu);
 		this.targetElement.removeEventListener('wheel', this.onWheel);
 		document.removeEventListener('pointerlockchange', this.onPointerLockChange);
@@ -233,11 +290,7 @@ export class MouseProvider implements InputProvider {
 
 		this.buttonStates.clear();
 		this.analogStates.clear();
-		this.mouseButtonDown.clear();
-		this.movementX = 0;
-		this.movementY = 0;
-		this.wheelX = 0;
-		this.wheelY = 0;
+		this.clearHeldState();
 	}
 
 	// --- state helpers ---

@@ -205,6 +205,12 @@ export class VirtualTouchProvider implements InputProvider {
 		}
 	};
 
+	private readonly onVisibilityChange = () => {
+		if (typeof document !== 'undefined' && document.hidden) {
+			this.onWindowBlur();
+		}
+	};
+
 	private readonly onEnvironmentChange = () => {
 		this.syncEnabledState();
 	};
@@ -338,6 +344,10 @@ export class VirtualTouchProvider implements InputProvider {
 		window.addEventListener('pointerup', this.onPointerUp);
 		window.addEventListener('pointercancel', this.onPointerUp);
 		window.addEventListener('blur', this.onWindowBlur);
+		window.addEventListener('pagehide', this.onWindowBlur);
+		if (typeof document !== 'undefined') {
+			document.addEventListener('visibilitychange', this.onVisibilityChange);
+		}
 	}
 
 	private detachPointerListeners(): void {
@@ -348,6 +358,10 @@ export class VirtualTouchProvider implements InputProvider {
 			window.removeEventListener('pointerup', this.onPointerUp);
 			window.removeEventListener('pointercancel', this.onPointerUp);
 			window.removeEventListener('blur', this.onWindowBlur);
+			window.removeEventListener('pagehide', this.onWindowBlur);
+		}
+		if (typeof document !== 'undefined') {
+			document.removeEventListener('visibilitychange', this.onVisibilityChange);
 		}
 	}
 

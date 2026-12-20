@@ -31,7 +31,23 @@ export class KeyboardProvider implements InputProvider {
 	private includeDefaultBase: boolean = true;
 
 	private onKeyDown = ({ key }: KeyboardEvent) => this.keyStates.set(key, true);
-	private onKeyUp = ({ key }: KeyboardEvent) => this.keyStates.set(key, false);
+	private onKeyUp = ({ key }: KeyboardEvent) => {
+		this.keyStates.set(key, false);
+		if (key.length === 1) {
+			const lower = key.toLowerCase();
+			const upper = key.toUpperCase();
+			if (lower !== key && this.keyStates.has(lower)) this.keyStates.set(lower, false);
+			if (upper !== key && this.keyStates.has(upper)) this.keyStates.set(upper, false);
+		}
+	};
+	private clearHeldKeys = () => {
+		this.keyStates.clear();
+	};
+	private onVisibilityChange = () => {
+		if (typeof document !== 'undefined' && document.hidden) {
+			this.clearHeldKeys();
+		}
+	};
 
 	constructor(mapping?: Record<string, string[]>, options?: { includeDefaultBase?: boolean }) {
 		this.includeDefaultBase = options?.includeDefaultBase ?? true;
@@ -53,12 +69,22 @@ export class KeyboardProvider implements InputProvider {
 
 		window.addEventListener('keydown', this.onKeyDown);
 		window.addEventListener('keyup', this.onKeyUp);
+		window.addEventListener('blur', this.clearHeldKeys);
+		window.addEventListener('pagehide', this.clearHeldKeys);
+		if (typeof document !== 'undefined') {
+			document.addEventListener('visibilitychange', this.onVisibilityChange);
+		}
 	}
 
 	/** Removes event listeners and cleans up state. */
 	dispose(): void {
 		window.removeEventListener('keydown', this.onKeyDown);
 		window.removeEventListener('keyup', this.onKeyUp);
+		window.removeEventListener('blur', this.clearHeldKeys);
+		window.removeEventListener('pagehide', this.clearHeldKeys);
+		if (typeof document !== 'undefined') {
+			document.removeEventListener('visibilitychange', this.onVisibilityChange);
+		}
 		this.keyStates.clear();
 		this.keyButtonStates.clear();
 	}

@@ -1,4 +1,4 @@
-import { AdditiveBlending, Scene, Texture, Vector3 } from 'three';
+import { AdditiveBlending, type InstancedBufferAttribute, Scene, Texture, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { ParticleEmitterBehavior, particlePresets } from '@zylem/behaviors/particle-emitter';
@@ -163,24 +163,22 @@ describe('ParticleEmitterBehavior', () => {
 		const buffers = (system as any).buffers;
 		const lifetime = buffers.instanceLifetime as Float32Array;
 		const speed = buffers.instanceSpeed as Float32Array;
-		const storageNodes = Object.values((system as any).attributes) as Array<{
-			value: {
-				isStorageInstancedBufferAttribute?: boolean;
-				version: number;
-			};
-		}>;
+		const attributes = Object.values(system.attributes) as Array<{ value: InstancedBufferAttribute }>;
 
 		expect(lifetime[1]).toBeGreaterThan(0);
 		expect(speed[0]).toBeGreaterThan(0);
 		expect(system.emitted).toBeGreaterThan(0);
-		expect(storageNodes).toHaveLength(6);
-		for (const node of storageNodes) {
-			expect(node.value.isStorageInstancedBufferAttribute).toBe(true);
-			expect(node.value.version).toBeGreaterThan(0);
-		}
 		const drawable = system.children.find((child: any) => child.isSprite) as any;
 		expect(drawable?.isSprite).toBe(true);
 		expect(drawable?.count).toBeGreaterThan(0);
+		// Lifetime, position, rotation, size, direction, spin, UV and speed can be
+		// packed together or sent as individual attributes by different renderers.
+		const components = 2 + 3 + 3 + 1 + 3 + 3 + 2 + 1;
+		expect(attributes.reduce((sum, { value }) => sum + value.array.length, 0)).toBe(drawable.count * components);
+		for (const { value } of attributes) {
+			expect(value.isInstancedBufferAttribute).toBe(true);
+			expect(value.version).toBeGreaterThan(0);
+		}
 	});
 
 	it('accepts textured material options through preset helpers', () => {

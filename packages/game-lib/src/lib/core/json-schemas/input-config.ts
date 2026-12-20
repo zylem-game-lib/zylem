@@ -132,12 +132,22 @@ export const GameInputPlayerConfigSchema = Type.Object(
 	{ title: 'GameInputPlayerConfig', additionalProperties: false },
 );
 
-/** A state maps to an image URL or an image with its click point in CSS pixels. @public */
+const cursorOffset = Type.Integer({ minimum: 0 });
+const cursorDimension = Type.Integer({ minimum: 1 });
+
+/** A state maps to a whole image or a sequence of source rectangles. @public */
 export const SpriteCursorConfigSchema = Type.Record(Type.String(), Type.Union([
 	Type.String({ minLength: 1 }),
 	Type.Object({
 		file: Type.String({ minLength: 1 }),
 		hotspot: Type.Optional(Type.Tuple([Type.Number(), Type.Number()])),
+	}, { additionalProperties: false }),
+	Type.Object({
+		sheet: Type.String({ minLength: 1 }),
+		frames: Type.Array(Type.Tuple([cursorOffset, cursorOffset, cursorDimension, cursorDimension]), { minItems: 1 }),
+		size: Type.Optional(Type.Tuple([cursorDimension, cursorDimension])),
+		hotspot: Type.Optional(Type.Tuple([Type.Number(), Type.Number()])),
+		frameMs: Type.Optional(Type.Number({ minimum: 1 })),
 	}, { additionalProperties: false }),
 ]), { title: 'SpriteCursorConfig' });
 

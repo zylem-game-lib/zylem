@@ -19,8 +19,8 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(three@0.187.0)
       '@zylem/behaviors':
-        specifier: ^0.9.9
-        version: 0.9.9(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.10
+        version: 0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
       esbuild:
         specifier: ^0.27.7
         version: 0.27.7
@@ -114,8 +114,8 @@ importers:
         specifier: ^0.1.74
         version: 0.1.74
       '@zylem/behaviors':
-        specifier: ^0.9.9
-        version: 0.9.9(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.10
+        version: 0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
       '@zylem/bridge':
         specifier: workspace:^
         version: link:../bridge
@@ -206,8 +206,8 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(three@0.187.0)
       '@zylem/behaviors':
-        specifier: ^0.9.9
-        version: 0.9.9(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.10
+        version: 0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
       '@zylem/game-lib':
         specifier: workspace:*
         version: link:../game-lib
@@ -3941,8 +3941,8 @@ packages:
   '@xtuc/long@4.2.2':
     resolution: {integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==}
 
-  '@zylem/behaviors@0.9.9':
-    resolution: {integrity: sha512-R+j/pz0orcClWU40SQOcSa9q4kP+mT2WBcwqxsW2UD7F/FAnYUWv46kbMzQpz6m22iWf+F3RaDycjNwEAHIGoQ==}
+  '@zylem/behaviors@0.9.10':
+    resolution: {integrity: sha512-iRKBeL7mgYLT7s+yYvKReuZ9OjttelonfsOfS3xaGiB1ojq/vwXM0jU0LJ9rFReoMaTpUapgt3YfCOp6VpGrlA==}
     engines: {node: '>=22.12.0', pnpm: '>=10.32.1'}
     peerDependencies:
       three: 0.187.0
@@ -12983,7 +12983,7 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@zylem/behaviors@0.9.9(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)':
+  '@zylem/behaviors@0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)':
     dependencies:
       '@dgreenheck/three-pinata': 2.0.1(three@0.187.0)
       '@zylem/runtime': 0.9.4
@@ -15519,7 +15519,7 @@ snapshots:
 
   media-query-parser@2.0.2:
     dependencies:
-      '@babel/runtime': 7.29.19
+      '@babel/runtime': 7.29.20
 
   media-typer@0.3.0: {}
 
