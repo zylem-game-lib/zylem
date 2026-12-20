@@ -106,9 +106,10 @@ export class DebugDelegate {
     };
 
     const velocity = this.entity.body.linvel();
-    info.velocity = `${velocity.x.toFixed(2)}, ${velocity.y.toFixed(
-      2,
-    )}, ${velocity.z.toFixed(2)}`;
+    const vx = Number.isFinite(velocity?.x) ? velocity.x : 0;
+    const vy = Number.isFinite(velocity?.y) ? velocity.y : 0;
+    const vz = Number.isFinite(velocity?.z) ? velocity.z : 0;
+    info.velocity = `${vx.toFixed(2)}, ${vy.toFixed(2)}, ${vz.toFixed(2)}`;
 
     return info;
   }

@@ -19,8 +19,8 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(three@0.187.0)
       '@zylem/behaviors':
-        specifier: ^0.9.10
-        version: 0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.11
+        version: 0.9.11(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
       esbuild:
         specifier: ^0.27.7
         version: 0.27.7
@@ -114,8 +114,8 @@ importers:
         specifier: ^0.1.74
         version: 0.1.74
       '@zylem/behaviors':
-        specifier: ^0.9.10
-        version: 0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
+        specifier: ^0.9.11
+        version: 0.9.11(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)
       '@zylem/bridge':
         specifier: workspace:^
         version: link:../bridge
@@ -3943,6 +3943,12 @@ packages:
 
   '@zylem/behaviors@0.9.10':
     resolution: {integrity: sha512-iRKBeL7mgYLT7s+yYvKReuZ9OjttelonfsOfS3xaGiB1ojq/vwXM0jU0LJ9rFReoMaTpUapgt3YfCOp6VpGrlA==}
+    engines: {node: '>=22.12.0', pnpm: '>=10.32.1'}
+    peerDependencies:
+      three: 0.187.0
+
+  '@zylem/behaviors@0.9.11':
+    resolution: {integrity: sha512-9SoiSZYd6eb1PjKR0k2dNxyM5J02zm+izc2TccXRf6WHrC4jn6Xn5wBfeVlWE3ljFYO8bXrtPARjhBKVhZe1uQ==}
     engines: {node: '>=22.12.0', pnpm: '>=10.32.1'}
     peerDependencies:
       three: 0.187.0
@@ -12984,6 +12990,18 @@ snapshots:
   '@xtuc/long@4.2.2': {}
 
   '@zylem/behaviors@0.9.10(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)':
+    dependencies:
+      '@dgreenheck/three-pinata': 2.0.1(three@0.187.0)
+      '@zylem/runtime': 0.9.4
+      comlink: 4.4.2
+      three: 0.187.0
+      typescript-fsm: 1.6.0
+      valtio: 2.3.2(@types/react@19.3.3)(react@19.3.0)
+    transitivePeerDependencies:
+      - '@types/react'
+      - react
+
+  '@zylem/behaviors@0.9.11(@types/react@19.3.3)(react@19.3.0)(three@0.187.0)':
     dependencies:
       '@dgreenheck/three-pinata': 2.0.1(three@0.187.0)
       '@zylem/runtime': 0.9.4
