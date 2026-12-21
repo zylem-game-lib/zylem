@@ -99,6 +99,8 @@ describe('ZylemRect placement', () => {
 });
 
 class FakeImage {
+	naturalWidth = 80;
+	naturalHeight = 28;
 	static created: FakeImage[] = [];
 	crossOrigin: string | null = null;
 	src = '';
@@ -117,6 +119,26 @@ describe('ZylemRect drawing', () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
+	});
+
+	it('preserves button corners and stretches only the middle bands', () => {
+		const rect = createRect({
+			image: 'button.png', imageSlice: [17, 12, 17, 11], pixelArt: true, width: 160, height: 40,
+		}) as any;
+		const image = FakeImage.created[0]!;
+		const draw = vi.spyOn(rect._ctx, 'drawImage');
+		image.onload!();
+		expect(draw).toHaveBeenCalledTimes(9);
+		expect(draw).toHaveBeenCalledWith(image, 0, 0, 17, 12, 0, 0, 17, 12);
+		expect(draw).toHaveBeenCalledWith(image, 17, 12, 46, 5, 17, 12, 126, 17);
+		expect(draw).toHaveBeenCalledWith(image, 63, 17, 17, 11, 143, 29, 17, 11);
+		draw.mockClear();
+		rect.updateRect({ width: 16, height: 12 });
+		expect(draw).toHaveBeenCalledTimes(4);
+		expect(draw).toHaveBeenCalledWith(image, 63, 17, 17, 11, 8, 6, 8, 6);
+		draw.mockClear();
+		rect.updateRect({ imageSlice: null });
+		expect(draw).toHaveBeenCalledWith(image, 0, 0, 16, 12);
 	});
 
 	it('draws an ellipse inscribed in the box', () => {

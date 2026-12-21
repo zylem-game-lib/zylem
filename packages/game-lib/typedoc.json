@@ -3,6 +3,7 @@
 	"entryPoints": [
 		"src/api/core.ts",
 		"src/api/entity.ts",
+		"src/api/fonts.ts",
 		"src/api/behavior.ts",
 		"src/api/actions.ts",
 		"src/api/input.ts",

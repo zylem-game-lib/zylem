@@ -10,6 +10,7 @@
 
 export * from './core';
 export * from './entity';
+export * from './fonts';
 export * from './behavior';
 export * from './actions';
 export * from './input';

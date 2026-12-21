@@ -81,6 +81,68 @@ ball.onUpdate(({ me, inputs, delta }) => {
 createGame(ball).start();
 ```
 
+## In-game fonts
+
+Use a shared font for HUD labels or world-space text. Each face loads on first use.
+
+```ts
+import { createText } from '@zylem/game-lib/entity';
+import { createFont, orbitFonts } from '@zylem/game-lib/fonts';
+
+const scoreFont = createFont({ family: 'My Score', src: '/fonts/score.woff2' });
+const score = createText({
+  text: 'Score 0',
+  font: scoreFont,
+  fontFamily: 'monospace',
+  fontSize: 16,
+  screenAnchor: 'top-right',
+  screenPosition: [-16, 16],
+});
+const title = createText({
+  text: 'Ready',
+  font: orbitFonts.displayColor,
+  fontSize: 32,
+  screenAnchor: 'center',
+  screenPosition: [0, 0],
+});
+```
+
+Add the labels to a stage like any other entity. While a font loads, `createText` uses the
+`fontFamily` stack. It redraws the latest text when the face is ready and keeps the fallback
+if loading fails. To avoid the initial fallback, call `await scoreFont.load()` before starting
+the game. This promise rejects on failure and a later call retries the load.
+
+Use `score.updateText('Score 100')` to change the value, `score.updateFont(orbitFonts.text)`
+to change faces, and `score.updateFont()` to return to the CSS stack. A custom face accepts
+a URL or URL string in `src`, an optional numeric `weight`, and a `style` of `normal`,
+`italic`, or `oblique`. Use a distinct family name for each design.
+
+| Preset | Display face | Text face |
+| --- | --- | --- |
+| `orbitFonts` | Zylem Orbit | Zylem Comet |
+| `foundryFonts` | Zylem Foundry | Zylem Gauge (monospaced) |
+| `breezeFonts` (also `desktopFonts`) | Zylem Breeze | Zylem Pop |
+
+Each preset provides `display` and `text` for tinting with `fontColor`, plus `displayColor`
+and `textColor` for browsers that support embedded color palettes. Start with 32 px for
+headings and 16 px for labels.
+
+## Scalable UI panels
+
+Use `imageSlice` to keep a window's corners intact when resizing a rectangle. The four
+insets are source pixels in left, top, right, bottom order. Set `pixelArt` for nearest
+sampling and sRGB colors. Omit `imageSlice` to stretch the whole image.
+
+```ts
+import { createRect } from '@zylem/game-lib/entity';
+
+const panel = createRect({
+  image: '/window.png', imageSlice: [13, 13, 13, 13], pixelArt: true,
+  width: 196, height: 48, fillColor: null, screenAnchor: 'top-center',
+  screenPosition: [0, 10],
+});
+```
+
 ## Cameras
 
 Use a fixed 2D, first-person, second-person, third-person, isometric, or top-down camera. Add the subject first and the observer second for a second-person view. The first-person perspective exposes `look(yaw, pitch)` for player-controlled aim.

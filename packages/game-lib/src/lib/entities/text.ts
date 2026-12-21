@@ -5,6 +5,8 @@ import {
   SpriteMaterial,
   CanvasTexture,
   LinearFilter,
+  NoColorSpace,
+  SRGBColorSpace,
   Vector2,
   PerspectiveCamera,
   OrthographicCamera,
@@ -19,6 +21,7 @@ import { ZylemCamera } from '../camera/zylem-camera';
 import { DebugDelegate } from './delegates/debug';
 import { Vec2Input, toThreeVector2 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
+import type { ZylemFont } from '../fonts/font';
 import {
   animatedScreenBox,
   anchorFractions,
@@ -33,8 +36,12 @@ import {
   type ViewportSize,
 } from './screen-anchor';
 
-type ZylemTextOptions = GameEntityOptions & {
+/** @public */
+export type ZylemTextOptions = GameEntityOptions & {
   text?: string;
+  /** A shared custom font, loaded automatically when this text is created. */
+  font?: ZylemFont;
+  /** CSS family stack, also used while a custom font loads or if it fails. */
   fontFamily?: string;
   fontSize?: number;
   fontColor?: Color | string;
@@ -121,11 +128,7 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
   private createSprite() {
     this._canvas = document.createElement('canvas');
     this._ctx = this._canvas.getContext('2d');
-    this._texture = new CanvasTexture(this._canvas);
-    this._texture.minFilter = LinearFilter;
-    this._texture.magFilter = LinearFilter;
     const material = new SpriteMaterial({
-      map: this._texture,
       transparent: true,
       depthTest: false,
       depthWrite: false,
@@ -133,17 +136,17 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
     });
     this._sprite = new ThreeSprite(material);
     this.group?.add(this._sprite);
-    this.redrawText(this.options.text ?? '');
+    this.updateFont(this.options.font);
   }
 
   private measureAndResizeCanvas(
     text: string,
     fontSize: number,
-    fontFamily: string,
+    font: string,
     padding: number,
   ) {
     if (!this._canvas || !this._ctx) return { sizeChanged: false };
-    this._ctx.font = `${fontSize}px ${fontFamily}`;
+    this._ctx.font = font;
     const metrics = this._ctx.measureText(text);
     const textWidth = Math.ceil(metrics.width);
     const textHeight = Math.ceil(fontSize * 1.4);
@@ -158,9 +161,9 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
     return { sizeChanged };
   }
 
-  private drawCenteredText(text: string, fontSize: number, fontFamily: string) {
+  private drawCenteredText(text: string, font: string) {
     if (!this._canvas || !this._ctx) return;
-    this._ctx.font = `${fontSize}px ${fontFamily}`;
+    this._ctx.font = font;
     this._ctx.textAlign = 'center';
     this._ctx.textBaseline = 'middle';
     this._ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
@@ -173,21 +176,21 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
   }
 
   private updateTexture(sizeChanged: boolean) {
-    if (!this._texture || !this._canvas) return;
-    if (sizeChanged) {
-      this._texture.dispose();
+    if (!this._canvas || !this._sprite) return;
+    // Color fonts carry an sRGB palette. Keep legacy fontFamily labels unchanged.
+    const colorSpace = this.options.font ? SRGBColorSpace : NoColorSpace;
+    if (sizeChanged || this._texture?.colorSpace !== colorSpace) {
+      this._texture?.dispose();
       this._texture = new CanvasTexture(this._canvas);
+      this._texture.colorSpace = colorSpace;
       this._texture.minFilter = LinearFilter;
       this._texture.magFilter = LinearFilter;
       this._texture.wrapS = ClampToEdgeWrapping;
       this._texture.wrapT = ClampToEdgeWrapping;
-    }
-    this._texture.image = this._canvas;
-    this._texture.needsUpdate = true;
-    if (this._sprite && this._sprite.material) {
-      (this._sprite.material as any).map = this._texture;
+      this._sprite.material.map = this._texture;
       this._sprite.material.needsUpdate = true;
     }
+    this._texture.needsUpdate = true;
   }
 
   private redrawText(_text: string) {
@@ -195,15 +198,18 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
     const fontSize = this.options.fontSize ?? 18;
     const fontFamily =
       this.options.fontFamily ?? (textDefaults.fontFamily as string);
+    const font = this.options.font?.loaded
+      ? this.options.font.css(fontSize, fontFamily)
+      : `${fontSize}px ${fontFamily}`;
     const padding = this.options.padding ?? 4;
 
     const { sizeChanged } = this.measureAndResizeCanvas(
       _text,
       fontSize,
-      fontFamily,
+      font,
       padding,
     );
-    this.drawCenteredText(_text, fontSize, fontFamily);
+    this.drawCenteredText(_text, font);
     this.updateTexture(Boolean(sizeChanged));
 
     if (this.options.stickToViewport && this._cameraRef) {
@@ -344,12 +350,32 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
     );
   }
 
-  updateText(_text: string) {
-    this.options.text = _text;
-    this.redrawText(_text);
-    if (this.options.stickToViewport && this._cameraRef) {
-      this.updateStickyTransform();
-    }
+  /** Switch faces, or omit the font to restore the CSS family stack. */
+  updateFont(font?: ZylemFont) {
+    this.options.font = font;
+    const canvas = this._canvas;
+    if (!canvas) return;
+    this.redrawText(this.options.text ?? '');
+    if (!font || font.loaded) return;
+
+    void font.load().then(
+      () => {
+        // A reload, font switch or unload can retire this request.
+        if (this._canvas === canvas && this.options.font === font) {
+          this.redrawText(this.options.text ?? '');
+        }
+      },
+      error => {
+        if (this._canvas === canvas && this.options.font === font) {
+          console.warn(`Could not load font "${font.family}". Using fontFamily.`, error);
+        }
+      },
+    );
+  }
+
+  updateText(text: string) {
+    this.options.text = text;
+    this.redrawText(text);
   }
 
   buildInfo(): Record<string, any> {

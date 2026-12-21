@@ -5,6 +5,8 @@ import {
   SpriteMaterial,
   CanvasTexture,
   LinearFilter,
+  NearestFilter,
+  SRGBColorSpace,
   Vector2,
   PerspectiveCamera,
   OrthographicCamera,
@@ -51,6 +53,10 @@ type ZylemRectOptions = GameEntityOptions & {
   shape?: RectShape;
   /** Image URL drawn over the fill, stretched to the box and clipped to the shape. */
   image?: string | null;
+  /** Nine-slice image insets in source pixels, ordered left, top, right, bottom. */
+  imageSlice?: readonly [number, number, number, number] | null;
+  /** Preserve the source palette and hard pixel edges of a UI sprite. */
+  pixelArt?: boolean;
   stickToViewport?: boolean;
   /**
    * Viewport point the rect is positioned from. When set, `screenPosition` is
@@ -114,7 +120,7 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
   private _cameraRef: ZylemCamera | null = null;
   private _lastCanvasW: number = 0;
   private _lastCanvasH: number = 0;
-  private _image: CanvasImageSource | null = null;
+  private _image: HTMLImageElement | null = null;
   private _imageSource: string | null = null;
 
   constructor(options?: ZylemRectOptions) {
@@ -168,6 +174,41 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
     image.src = source;
   }
 
+  private drawImage(ctx: CanvasRenderingContext2D, image: HTMLImageElement,
+    x: number, y: number, width: number, height: number) {
+    if (this.options.pixelArt) ctx.imageSmoothingEnabled = false;
+    const slice = this.options.imageSlice;
+    const sw = image.naturalWidth;
+    const sh = image.naturalHeight;
+    if (!slice || slice.some(n => !Number.isInteger(n) || n < 0) ||
+        slice[0] + slice[2] >= sw || slice[1] + slice[3] >= sh) {
+      ctx.drawImage(image, x, y, width, height);
+      return;
+    }
+
+    // Shrink the caps proportionally if the destination cannot fit both.
+    const [left, top, right, bottom] = slice;
+    const cuts = (size: number, start: number, end: number) => {
+      if (start + end <= size) return [0, start, size - end, size];
+      const middle = Math.round(size * start / (start + end));
+      return [0, middle, middle, size];
+    };
+    const sx = cuts(sw, left, right);
+    const sy = cuts(sh, top, bottom);
+    const dx = cuts(width, left, right);
+    const dy = cuts(height, top, bottom);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const w = dx[col + 1] - dx[col];
+        const h = dy[row + 1] - dy[row];
+        if (!w || !h) continue;
+        ctx.drawImage(image, sx[col], sy[row],
+          sx[col + 1] - sx[col], sy[row + 1] - sy[row],
+          x + dx[col], y + dy[row], w, h);
+      }
+    }
+  }
+
   private redrawRect() {
     if (!this._canvas || !this._ctx) return;
     const width = Math.max(2, Math.floor(this.options.width ?? 120));
@@ -219,7 +260,7 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
       // The path survives save/restore, so the stroke below still follows it.
       this._ctx.save();
       this._ctx.clip();
-      this._ctx.drawImage(this._image, rectX, rectY, rectW, rectH);
+      this.drawImage(this._ctx, this._image, rectX, rectY, rectW, rectH);
       this._ctx.restore();
     }
 
@@ -237,6 +278,10 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
         this._texture.magFilter = LinearFilter;
         this._texture.wrapS = ClampToEdgeWrapping;
         this._texture.wrapT = ClampToEdgeWrapping;
+        if (this.options.pixelArt) {
+          this._texture.colorSpace = SRGBColorSpace;
+          this._texture.minFilter = this._texture.magFilter = NearestFilter;
+        }
         if (this._sprite && this._sprite.material instanceof ShaderMaterial) {
           const shader = this._sprite.material as ShaderMaterial;
           if (shader.uniforms?.tDiffuse)
@@ -500,6 +545,7 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
         | 'radius'
         | 'shape'
         | 'image'
+        | 'imageSlice'
       >
     >,
   ) {

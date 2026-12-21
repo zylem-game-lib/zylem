@@ -1,3 +1,4 @@
+import { cp } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { defineConfig } from 'tsup';
 
@@ -10,6 +11,7 @@ export default defineConfig((options) => ({
 		'core': 'src/api/core.ts',
 		'navigation': 'src/api/navigation.ts',
 		'entity': 'src/api/entity.ts',
+		'fonts': 'src/api/fonts.ts',
 		'behavior': 'src/api/behavior.ts',
 		'behavior/genre-map': 'src/api/behavior/genre-map.ts',
 		'behavior/mechanics': 'src/api/behavior/mechanics.ts',
@@ -77,6 +79,8 @@ export default defineConfig((options) => ({
 	minify: true,
 	outDir: 'dist',
 	onSuccess: async () => {
+		// Keep the font URLs relative to the bundled module as they are in source.
+		await cp('src/lib/fonts/assets', 'dist/assets', { recursive: true });
 		// A standalone browser worker: no bare module imports and no host setup required.
 		await build({
 			entryPoints: ['src/lib/navigation/navigation-worker.js'],

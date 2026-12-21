@@ -25,6 +25,7 @@ export async function createBaseConfig(_env: ConfigEnv): Promise<UserConfig> {
 		),
 		'@zylem/game-lib/core': path.resolve(gameLibRoot, './src/api/core.ts'),
 		'@zylem/game-lib/entity': path.resolve(gameLibRoot, './src/api/entity.ts'),
+		'@zylem/game-lib/fonts': path.resolve(gameLibRoot, './src/api/fonts.ts'),
 		'@zylem/game-lib/behavior': path.resolve(gameLibRoot, './src/api/behavior.ts'),
 		'@zylem/game-lib/audio': path.resolve(gameLibRoot, './src/api/audio.ts'),
 		'@zylem/game-lib/globals': path.resolve(gameLibRoot, './src/api/globals.ts'),

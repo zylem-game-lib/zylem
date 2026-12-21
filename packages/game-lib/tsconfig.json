@@ -19,6 +19,7 @@
       "@zylem/behaviors/*": ["../../../simulation/packages/behaviors/dist/*"],
       "@zylem/game-lib/core": ["./src/api/core.ts"],
       "@zylem/game-lib/entity": ["./src/api/entity.ts"],
+      "@zylem/game-lib/fonts": ["./src/api/fonts.ts"],
       "@zylem/game-lib/behavior": ["./src/api/behavior.ts"],
       "@zylem/game-lib/behavior/genre-map": ["./src/api/behavior/genre-map.ts"],
       "@zylem/game-lib/behavior/mechanics": ["./src/api/behavior/mechanics.ts"],
