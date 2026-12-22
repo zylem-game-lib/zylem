@@ -155,19 +155,27 @@ describe('ParticleEmitterBehavior', () => {
 		expect(systemA).not.toBe(systemB);
 	});
 
+	it('fits the sprite and particle attributes within eight WebGPU vertex buffers', () => {
+		const system = particlePresets.fire.spark().create() as any;
+		// Three binds one vertex buffer for the sprite, plus one per instanced attribute.
+		expect(1 + Object.keys(system.attributes).length).toBeLessThanOrEqual(8);
+	});
+
 	it('emits burst particles immediately on start()', () => {
-		const preset = particlePresets.fire.spark();
+		const preset = particlePresets.fire.spark({
+			count: 4, life: [0.5, 0.5], size: [2, 2], speed: [3, 3],
+			shape: { type: 'cone', speed: 0 },
+		});
 		const system = preset.create() as any;
 		system.start();
 
-		const buffers = (system as any).buffers;
-		const lifetime = buffers.instanceLifetime as Float32Array;
-		const speed = buffers.instanceSpeed as Float32Array;
+		const packed = system.buffers.instanceLifeSizeSpeed as Float32Array;
 		const attributes = Object.values(system.attributes) as Array<{ value: InstancedBufferAttribute }>;
 
-		expect(lifetime[1]).toBeGreaterThan(0);
-		expect(speed[0]).toBeGreaterThan(0);
-		expect(system.emitted).toBeGreaterThan(0);
+		expect(system.emitted).toBe(4);
+		for (let i = 0; i < system.emitted; i++) {
+			expect(Array.from(packed.subarray(i * 4, i * 4 + 4))).toEqual([0, 0.5, 2, 3]);
+		}
 		const drawable = system.children.find((child: any) => child.isSprite) as any;
 		expect(drawable?.isSprite).toBe(true);
 		expect(drawable?.count).toBeGreaterThan(0);
