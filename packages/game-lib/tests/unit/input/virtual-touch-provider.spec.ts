@@ -43,6 +43,25 @@ describe('VirtualTouchProvider', () => {
 		document.body.innerHTML = '';
 	});
 
+	it('suppresses browser highlights on mobile controls while keeping gaps open to the canvas', () => {
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		const provider = new VirtualTouchProvider({ enabled: 'auto' }, host, { deviceProfile: 'mobile' });
+
+		try {
+			const root = host.querySelector('[data-zylem-touch-root]')!;
+			expect(getComputedStyle(root).pointerEvents).toBe('none');
+			for (const selector of ['[data-zylem-touch-button="A"]', '[data-zylem-touch-joystick="left"]']) {
+				const style = getComputedStyle(root.querySelector(selector)!);
+				expect(style.userSelect).toBe('none');
+				expect(style.getPropertyValue('-webkit-tap-highlight-color')).toBe('transparent');
+				expect(style.pointerEvents).toBe('auto');
+			}
+		} finally {
+			provider.dispose();
+		}
+	});
+
 	it('captures joystick movement as axes and direction buttons and resets on release', () => {
 		const host = document.createElement('div');
 		document.body.appendChild(host);

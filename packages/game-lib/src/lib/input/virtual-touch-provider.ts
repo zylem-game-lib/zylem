@@ -7,6 +7,7 @@ import {
 	VirtualTouchConfig,
 	VirtualTouchJoystickConfig,
 } from '../game/game-interfaces';
+import { disableBrowserHighlights } from './browser-highlights';
 import { AnalogState, ButtonState, InputGamepad, InputProvider } from './input';
 import {
 	accumulateAnalogState,
@@ -414,9 +415,7 @@ export class VirtualTouchProvider implements InputProvider {
 		this.rootElement.style.left = 'env(safe-area-inset-left, 0px)';
 		this.rootElement.style.pointerEvents = 'none';
 		this.rootElement.style.touchAction = 'none';
-		this.rootElement.style.userSelect = 'none';
-		(this.rootElement.style as any).WebkitUserSelect = 'none';
-		(this.rootElement.style as any).WebkitTouchCallout = 'none';
+		disableBrowserHighlights(this.rootElement);
 		this.rootElement.style.color = 'rgba(245, 247, 255, 0.96)';
 		this.rootElement.style.zIndex = '20';
 		this.appendClassName(this.rootElement, this.config.className);
@@ -551,8 +550,7 @@ export class VirtualTouchProvider implements InputProvider {
 		button.style.cursor = 'pointer';
 		button.style.appearance = 'none';
 		button.style.outline = 'none';
-		button.style.userSelect = 'none';
-		(button.style as any).WebkitTapHighlightColor = 'transparent';
+		disableBrowserHighlights(button);
 		applyStyleObject(button, config.position);
 		applyStyleObject(button, config.style);
 		this.appendClassName(button, config.className);
@@ -607,7 +605,7 @@ export class VirtualTouchProvider implements InputProvider {
 		element.style.height = `${config.size}px`;
 		element.style.pointerEvents = 'auto';
 		element.style.touchAction = 'none';
-		element.style.userSelect = 'none';
+		disableBrowserHighlights(element);
 		applyStyleObject(element, config.position);
 		applyStyleObject(element, config.style);
 		this.appendClassName(element, config.className);

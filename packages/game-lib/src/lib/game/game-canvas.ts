@@ -1,4 +1,5 @@
 import { AspectRatioDelegate, AspectRatioValue } from '../device/aspect-ratio';
+import { disableBrowserHighlights } from '../input/browser-highlights';
 
 export interface GameCanvasOptions {
 	id: string;
@@ -101,6 +102,7 @@ export class GameCanvas {
 	}
 
 	private mountChildren(canvasElement: HTMLCanvasElement): void {
+		disableBrowserHighlights(canvasElement);
 		while (this.container.firstChild) {
 			this.container.removeChild(this.container.firstChild);
 		}
