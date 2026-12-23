@@ -1,9 +1,8 @@
 /**
  * USD and USDZ via three's `USDLoader`.
  *
- * `USDZLoader` is a deprecated subclass that only warns and forwards.
- * This adapter never constructs it. Coverage is the r187 preview-surface
- * subset (meshes, preview materials, cameras, lights, skinning), not full OpenUSD.
+ * This adapter supports a subset of OpenUSD including meshes, preview
+ * materials, cameras, lights, and skinning.
  */
 
 import { AnimationClip, Group } from 'three';

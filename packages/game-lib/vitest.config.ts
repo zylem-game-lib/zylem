@@ -5,14 +5,14 @@ import solidPlugin from 'vite-plugin-solid';
 
 export default defineConfig(async (env) => {
 	const baseConfig = await createBaseConfig(env);
+	// Linked behaviors and its external fracture library each resolve their own Three.js.
+	const resolve = { alias: baseConfig.resolve?.alias, dedupe: ['three', '@dgreenheck/three-pinata'] };
 	const testConfig = {
 		test: {
 			globals: true,
 			projects: [
 				{
-					resolve: {
-						alias: baseConfig.resolve?.alias,
-					},
+					resolve,
 					test: {
 						name: 'unit',
 						environment: 'happy-dom',
@@ -27,7 +27,7 @@ export default defineConfig(async (env) => {
 				{
 					plugins: [solidPlugin({ dev: true, ssr: false })],
 					resolve: {
-						alias: baseConfig.resolve?.alias,
+						...resolve,
 						conditions: ['browser', 'development'],
 					},
 					test: {
@@ -55,9 +55,7 @@ export default defineConfig(async (env) => {
 	// the normal runs: they report numbers, they do not assert on them.
 	if (process.env.ZYLEM_HEAP_RUN === '1') {
 		testConfig.test.projects.push({
-			resolve: {
-				alias: baseConfig.resolve?.alias,
-			},
+			resolve,
 			test: {
 				name: 'heap',
 				environment: 'happy-dom',

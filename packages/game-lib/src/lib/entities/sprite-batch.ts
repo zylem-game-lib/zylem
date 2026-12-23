@@ -58,7 +58,7 @@ function mountSprites(group: Group, renderer: WebGPURenderer | undefined, option
 		}
 	}
 	try {
-		const data = storage(attribute, 'float', length).toReadOnly();
+		const data = storage(attribute, 'float').toReadOnly();
 		const start = instanceIndex.mul(stride);
 		material.positionNode = vec3(
 			data.element(start.add(positionOffset)),

@@ -1,6 +1,5 @@
 /**
- * One drawable for every Gaussian format three.js r187 already decodes:
- * PLY (splat), SPZ, SPLAT, and KSPLAT. The scene object is `GaussianSplat`.
+ * Load a Gaussian PLY, SPZ, SPLAT, or KSPLAT file as a single `GaussianSplat`.
  */
 
 import { BufferGeometry } from 'three';

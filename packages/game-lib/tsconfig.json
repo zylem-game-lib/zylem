@@ -15,6 +15,9 @@
       "@lib/*": ["./src/lib/*"],
       "@interfaces/*": ["./src/lib/interfaces/*"],
       "@state/*": ["./src/state/*"],
+      // Linked behaviors must use the same Three.js types as the engine.
+      "three": ["./node_modules/@types/three/build/three.module.d.ts"],
+      "three/webgpu": ["./node_modules/@types/three/build/three.webgpu.d.ts"],
       "@zylem/behaviors": ["../../../simulation/packages/behaviors/dist/index.d.ts"],
       "@zylem/behaviors/*": ["../../../simulation/packages/behaviors/dist/*"],
       "@zylem/game-lib/core": ["./src/api/core.ts"],

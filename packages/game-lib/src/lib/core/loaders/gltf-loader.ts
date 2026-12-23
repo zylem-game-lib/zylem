@@ -33,7 +33,10 @@ const ANISOTROPIC_MAP_KEYS = [
 	'aoMap',
 ] as const;
 
-/** Draco WASM, fetched on the first KHR_draco_mesh_compression mesh. Apps serve the r187 glTF decoder files here, next to `/three/basis/`. */
+/**
+ * Serve the glTF Draco decoder files from the installed Three.js package here.
+ * The loader fetches them on the first mesh that uses `KHR_draco_mesh_compression`.
+ */
 export const DEFAULT_DRACO_DECODER_PATH = '/three/draco/';
 
 export interface GLTFRuntimeConfig {
@@ -129,9 +132,8 @@ export class GLTFLoaderAdapter implements LoaderAdapter<ModelLoadResult> {
 	}
 
 	/**
-	 * Register the WebGPU splat plugin only after a file actually uses
-	 * `KHR_gaussian_splatting`. A required SPZ compression extension cannot
-	 * be decoded by r187 and fails the load.
+	 * Register the WebGPU splat plugin only for files using `KHR_gaussian_splatting`.
+	 * Reject files that require SPZ compression for glTF splats.
 	 */
 	private prepareGaussianPlugin(buffer: ArrayBuffer): Promise<void> {
 		const extensions = inspectGltfExtensions(buffer);

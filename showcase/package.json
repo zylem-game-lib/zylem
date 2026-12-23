@@ -19,12 +19,12 @@
     "howler": "^2.2.4",
     "nanoid": "^5.1.16",
     "solid-js": "^1.9.20",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "valtio": "^2.1.8"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "cross-env": "^10.1.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
