@@ -7,6 +7,8 @@ export { createBox, ZylemBox, BOX_TYPE } from '../lib/entities/primitives/box';
 export { createSphere, ZylemSphere, SPHERE_TYPE } from '../lib/entities/primitives/sphere';
 export { createSprite, ZylemSprite, SPRITE_TYPE } from '../lib/entities/sprite';
 export type { SpriteImage, SpriteAnimation, SpriteSheet } from '../lib/entities/sprite';
+export { createCanvasLayer, ZylemCanvasLayer, CANVAS_LAYER_TYPE, type CanvasLayerOptions } from '../lib/entities/canvas-layer';
+export { createParallaxLayer, type ParallaxLayerOptions } from '../lib/entities/parallax-layer';
 export { createSpriteBatch } from '../lib/entities/sprite-batch';
 export type { SpriteBatchOptions, SpriteBatchContext, SpriteBatchSimulation } from '../lib/entities/sprite-batch-types';
 export { createPlane, ZylemPlane, PLANE_TYPE } from '../lib/entities/primitives/plane';

@@ -1,4 +1,5 @@
 import { ZylemSprite, SPRITE_TYPE } from '../entities/sprite';
+import { ZylemCanvasLayer, CANVAS_LAYER_TYPE } from '../entities/canvas-layer';
 import { ZylemSphere, SPHERE_TYPE } from '../entities/primitives/sphere';
 import { ZylemRect, RECT_TYPE } from '../entities/rect';
 import { ZylemText, TEXT_TYPE } from '../entities/text';
@@ -23,6 +24,7 @@ import { BaseNode } from '../core/base-node';
  */
 export interface EntityTypeMap {
 	[SPRITE_TYPE]: ZylemSprite;
+	[CANVAS_LAYER_TYPE]: ZylemCanvasLayer;
 	[SPHERE_TYPE]: ZylemSphere;
 	[RECT_TYPE]: ZylemRect;
 	[TEXT_TYPE]: ZylemText;
@@ -52,6 +54,7 @@ export type EntityForType<T> = T extends keyof EntityTypeMap
 // Re-export type symbols for convenience
 export {
 	SPRITE_TYPE,
+	CANVAS_LAYER_TYPE,
 	SPHERE_TYPE,
 	RECT_TYPE,
 	TEXT_TYPE,

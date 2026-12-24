@@ -6,6 +6,8 @@ import { Perspectives } from '../../../src/lib/camera/perspective';
 import { assetManager } from '../../../src/lib/core/asset-manager';
 import { ZylemScene } from '../../../src/lib/graphics/zylem-scene';
 import { ZylemWorld } from '../../../src/lib/collision/world';
+import { GameLoadingDelegate } from '../../../src/lib/game/game-loading-delegate';
+import { createStage } from '../../../src/lib/stage/stage';
 import { StageEntityDelegate } from '../../../src/lib/stage/stage-entity-delegate';
 import { ZylemStage } from '../../../src/lib/stage/zylem-stage';
 
@@ -24,6 +26,42 @@ function mockWorld() {
 describe('ZylemStage GLTF runtime configuration', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
+	});
+
+	it('retains wrapper identity and loading context across new runtime instances', async () => {
+		vi.spyOn(ZylemWorld, 'create').mockResolvedValue(mockWorld());
+		vi.spyOn(ZylemScene.prototype, 'setupCamera').mockResolvedValue(undefined);
+		vi.spyOn(assetManager, 'configureGLTFRuntime').mockResolvedValue(undefined);
+		vi.spyOn(StageEntityDelegate.prototype, 'runEntityLoadGenerator').mockResolvedValue(undefined);
+
+		const stage = createStage({ name: 'Harbor' });
+		const { uuid } = stage;
+		expect(uuid).toBeTruthy();
+		expect(createStage().uuid).not.toBe(uuid);
+		const stageEvents = vi.fn();
+		const gameEvents = vi.fn();
+		const loading = new GameLoadingDelegate();
+		loading.onLoading(gameEvents);
+		const unsubscribe = stage.onLoading(stageEvents);
+		const runtimeIds = new Set<string>();
+		for (let i = 0; i < 2; i++) {
+			loading.wireStageLoading(stage, 2);
+			await stage.load('test-stage', createCamera(), null, 2);
+			const runtime = stage.wrappedStage!;
+			runtimeIds.add(runtime.uuid);
+			expect(runtime.uuid).not.toBe(uuid);
+			expect(runtime.state).toMatchObject({ uuid, name: 'Harbor' });
+			expect(runtime.navigation.status.stageId).toBe(runtime.uuid);
+		}
+		unsubscribe();
+		loading.dispose();
+		expect(runtimeIds.size).toBe(2);
+		for (const events of [stageEvents, gameEvents]) {
+			expect(events.mock.calls.map(([event]) => event.type)).toEqual(['start', 'complete', 'start', 'complete']);
+			for (const [event] of events.mock.calls) {
+				expect(event).toMatchObject({ stageUuid: uuid, stageName: 'Harbor', stageIndex: 2 });
+			}
+		}
 	});
 
 	it('configures GLTF runtime before stage entity loading in the legacy camera path', async () => {

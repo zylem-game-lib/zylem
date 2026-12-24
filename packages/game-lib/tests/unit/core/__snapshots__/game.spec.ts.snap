@@ -1,7 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`create a basic game > default configuration 1`] = `
-Game {
+{
   "activeGlobalSubscriptions": [],
   "destroyCallbacks": [],
   "displayRuntime": {},
@@ -20,7 +20,7 @@ Game {
   "globalChangeCallbacks": [],
   "globalChangesCallbacks": [],
   "options": [
-    Stage {
+    {
       "_pendingEntities": [],
       "destroyCallbacks": [],
       "eventDelegate": EventEmitterDelegate {
@@ -34,6 +34,8 @@ Game {
       },
       "inputConfig": null,
       "levelDocument": null,
+      "loadingCallbacks": Set {},
+      "name": undefined,
       "onInputConfigChanged": null,
       "options": [
         {
@@ -57,11 +59,11 @@ Game {
           "variables": {},
         },
       ],
-      "pendingLoadingCallbacks": [],
       "pendingPlacement": null,
       "placementGeneration": 0,
       "setupCallbacks": [],
       "updateCallbacks": [],
+      "uuid": Any<String>,
       "wrappedStage": null,
     },
   ],

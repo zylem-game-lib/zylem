@@ -5,6 +5,9 @@ import type { Stage } from '../stage/stage';
 
 export type LoadingEvent = {
 	type: 'start' | 'progress' | 'complete';
+	stageUuid?: string;
+	stageName?: string;
+	stageIndex?: number;
 	message?: string;
 	progress?: number; // 0 to 1
 	total?: number;
@@ -37,6 +40,8 @@ export interface IGame<TGlobals extends Record<string, unknown> = any> {
 }
 
 export interface IStage {
+    readonly uuid: string;
+    readonly name?: string;
     onUpdate: (callback: UpdateFunction<IStage>) => void;
     onSetup: (callback: SetupFunction<IStage>) => void;
     onDestroy: (callback: DestroyFunction<IStage>) => void;

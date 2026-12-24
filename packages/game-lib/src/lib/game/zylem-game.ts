@@ -469,7 +469,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 		// Start stage loading with shared renderer manager
 		try {
-			await stage.load(this.id, config?.camera as ZylemCamera | null, this.rendererManager);
+			await stage.load(this.id, config?.camera as ZylemCamera | null, this.rendererManager, stageIndex);
 		} catch (error) {
 			this.unloadStage(stage);
 			throw error;
@@ -743,6 +743,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 		this.eventBusUnsubscribes.forEach(unsub => unsub());
 		this.eventBusUnsubscribes = [];
+		this.loadingDelegate.dispose();
 
 		this.rendererObserver.dispose();
 
@@ -813,6 +814,8 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 		return {
 			id: stage.wrappedStage.uuid,
+			uuid: stage.uuid,
+			name: state.name,
 			backgroundColor: colorStr,
 			backgroundImage: state.backgroundImage,
 			gravity: {
@@ -1043,6 +1046,9 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	 */
 	private subscribeToEventBus(): void {
 		this.eventBusUnsubscribes.push(
+			this.loadingDelegate.onLoading(({ type, progress, stageUuid, stageName, stageIndex }) => {
+				this.gameBridge.publishLoading({ phase: type, progress, stageUuid, stageName, stageIndex });
+			}),
 			gameEventBus.on('game:state:updated', (payload: GameStateUpdatedPayload) => {
 				this.gameBridge.publishVariable({
 					path: payload.path,

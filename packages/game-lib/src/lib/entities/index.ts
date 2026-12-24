@@ -3,6 +3,8 @@ export * from './primitives/box';
 export * from './primitives/plane';
 export * from './primitives/sphere';
 export * from './sprite';
+export { createCanvasLayer, ZylemCanvasLayer, CANVAS_LAYER_TYPE, type CanvasLayerOptions } from './canvas-layer';
+export * from './parallax-layer';
 export * from './zone';
 export * from './text';
 export * from './rect';

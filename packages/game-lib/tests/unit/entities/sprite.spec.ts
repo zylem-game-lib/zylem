@@ -1,9 +1,29 @@
-import { Vector3 } from 'three';
+import { type Sprite, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { createSprite } from '../../../src/lib/entities/sprite';
 
 describe('ZylemSprite', () => {
+	it('orders image and sheet children without moving the parent group', () => {
+		const layered = [
+			{ images: [{ name: 'idle', file: '/idle.png' }, { name: 'run', file: '/run.png' }] },
+			{ sheet: { file: '/atlas.png', columns: 2, rows: 1, frames: ['idle', 'run'] } },
+		];
+		for (const art of layered) {
+			const sprite = createSprite({ ...art, renderOrder: 4, depthWrite: false }).create();
+			const frames = sprite.group!.children;
+			expect(frames.length).toBeGreaterThan(0);
+			for (const frame of frames) {
+				expect(frame.renderOrder).toBe(4);
+				expect((frame as Sprite).material.depthWrite).toBe(false);
+			}
+			sprite.setRenderOrder(8).setSprite('run');
+			expect(frames.every(frame => frame.renderOrder === 8)).toBe(true);
+			expect(sprite.group!.renderOrder).toBe(0);
+			expect(sprite.clone().create().group!.children[0]!.renderOrder).toBe(8);
+		}
+	});
+
 	it('applies initial sprite scale and visibility during create', () => {
 		const sprite = createSprite({
 			size: new Vector3(2, 3, 1),

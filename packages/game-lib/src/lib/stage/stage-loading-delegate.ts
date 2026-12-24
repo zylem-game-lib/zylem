@@ -17,13 +17,15 @@ import { gameEventBus, StageLoadingPayload } from '../game/game-event-bus';
  */
 export class StageLoadingDelegate {
 	private loadingHandlers: Array<(event: LoadingEvent) => void> = [];
+	private stageUuid?: string;
 	private stageName?: string;
 	private stageIndex?: number;
 
 	/**
 	 * Set stage context for event bus emissions.
 	 */
-	setStageContext(stageName: string, stageIndex: number): void {
+	setStageContext(stageName: string, stageIndex: number, stageUuid?: string): void {
+		this.stageUuid = stageUuid;
 		this.stageName = stageName;
 		this.stageIndex = stageIndex;
 	}
@@ -47,22 +49,22 @@ export class StageLoadingDelegate {
 	 * @param event The loading event to broadcast
 	 */
 	emit(event: LoadingEvent): void {
+		const payload: StageLoadingPayload = {
+			...event,
+			stageUuid: this.stageUuid,
+			stageName: this.stageName,
+			stageIndex: this.stageIndex,
+		};
 		// Dispatch to direct subscribers
 		for (const handler of this.loadingHandlers) {
 			try {
-				handler(event);
+				handler(payload);
 			} catch (e) {
 				console.error('Loading handler failed', e);
 			}
 		}
 		
 		// Emit to game event bus for game-level observation
-		const payload: StageLoadingPayload = {
-			...event,
-			stageName: this.stageName,
-			stageIndex: this.stageIndex,
-		};
-		
 		if (event.type === 'start') {
 			gameEventBus.emit('stage:loading:start', payload);
 		} else if (event.type === 'progress') {

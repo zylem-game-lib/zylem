@@ -123,6 +123,8 @@ export function resolveGLTFLoaderConfig(
 
 /** Stage configuration type for user-facing options. */
 export type StageConfigLike = Partial<{
+  uuid: string;
+  name: string;
   inputs: Record<string, string[]>;
   backgroundColor: Color | string;
   backgroundImage: string | null;
@@ -367,7 +369,7 @@ Fan-out hub for a stage's loading lifecycle events, broadcasting to direct subsc
 ```ts
 export class StageLoadingDelegate {
   /** Set stage context for event bus emissions. */
-  setStageContext(stageName: string, stageIndex: number): void;
+  setStageContext(stageName: string, stageIndex: number, stageUuid?: string): void;
 
   /** Subscribe to loading events; returns unsubscribe. */
   onLoading(callback: (event: LoadingEvent) => void): () => void;
@@ -483,8 +485,14 @@ export const resetStageVariables: () => void;
 
 The user-facing, durable stage handle with a fluent authoring API; recreates an internal `ZylemStage` on each `load()`.
 
+Pass `createStage({ uuid: 'f587f695-fb12-43dc-a81e-e2553a13ae53', name: 'Harbor Approach' }, ...options)` to give a stage a stable identity and a display label. Each stage in a game must have a unique UUID. Display names can repeat. When omitted, the UUID is generated once per wrapper. Supply a UUID in source to preserve it across page reloads.
+
+Loading events carry `stageUuid`, `stageName` and zero-based `stageIndex`. The bridge snapshot uses `stage.uuid` and `stage.name` for authoring, and `stage.id` for the current runtime. Use the runtime ID to match navigation messages to the current load.
+
 ```ts
 export class Stage {
+  readonly uuid: string;
+  readonly name?: string;
   wrappedStage: ZylemStage | null;
   options: StageOptionItem[];
 
@@ -503,6 +511,7 @@ export class Stage {
     id: string,
     camera?: ZylemCamera | CameraWrapper | null,
     rendererManager?: RendererManager | null,
+    stageIndex?: number,
   ): Promise<void>;
 
   addEntities(entities: BaseNode[]): Promise<void>;
@@ -560,6 +569,8 @@ The runtime heart of a loaded stage: owns scene, physics world, cameras, optiona
 
 ```ts
 export interface ZylemStageConfig {
+  uuid?: string;
+  name?: string;
   inputs: Record<string, string[]>;
   backgroundColor: Color | string;
   backgroundImage: string | null;
@@ -612,7 +623,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
   /** Idempotency guard for _setup. */
   public hasSetup: boolean;
 
-  constructor(options?: StageOptions);
+  constructor(options?: StageOptions, stageIndex?: number);
 
   /** Load and initialize the stage's scene and world. */
   load(

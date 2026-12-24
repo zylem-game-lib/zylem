@@ -66,9 +66,12 @@ export async function convertNodes<TGlobals extends BaseGlobals>(
 	return converted as unknown as { id: string, globals: TGlobals, stages: Stage[], input?: GameInputConfig };
 }
 
-export function hasStages<TGlobals extends BaseGlobals>(_options: GameOptions<TGlobals>): Boolean {
-	const stage = _options.find(option => option instanceof Stage);
-	return Boolean(stage);
+/** Positional stages take precedence over the stage list in game configuration. */
+export function gameStages<TGlobals extends BaseGlobals>(options: GameOptions<TGlobals>) {
+	const positional = options.filter((option): option is Stage => option instanceof Stage);
+	if (positional.length) return positional;
+	const config = options.findLast(option => 'stages' in option);
+	return config && 'stages' in config ? config.stages ?? [] : [];
 }
 
 /**

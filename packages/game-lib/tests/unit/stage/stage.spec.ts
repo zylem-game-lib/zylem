@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Value } from '@sinclair/typebox/value';
 import { Color } from 'three';
 import { assetManager } from '../../../src/lib/core/asset-manager';
+import { StageConfigJsonSchema, StageSchema } from '../../../src/lib/core/json-schemas';
 import { createStage } from '../../../src/lib/stage/stage';
+import { parseStageOptions, stageConfig } from '../../../src/lib/stage/stage-config';
+import { StageFactory } from '../../../src/lib/stage/stage-factory';
 import { ZylemStageConfig } from '../../../src/lib/stage/zylem-stage';
 
 describe('create a basic stage', () => {
@@ -12,7 +16,25 @@ describe('create a basic stage', () => {
 	it('default configuration', () => {
 		const result = createStage();
 		result.wrappedStage = null as any;
-		expect(result).toMatchSnapshot();
+		expect(result).toMatchSnapshot({ uuid: expect.any(String) });
+	});
+	it('accepts a stable UUID and name alongside separate stage arguments', () => {
+		const identity = { uuid: 'f587f695-fb12-43dc-a81e-e2553a13ae53', name: 'Harbor Approach' };
+		const stage = createStage(stageConfig(identity), { backgroundColor: '#336699' });
+		expect(stage).toMatchObject(identity);
+		expect(stage.wrappedStage).toBeNull();
+		expect(parseStageOptions(stage.options).config).toMatchObject({ ...identity, backgroundColor: '#336699' });
+		expect(Value.Check(StageConfigJsonSchema, identity)).toBe(true);
+		expect(Value.Check(StageConfigJsonSchema, { uuid: 123 })).toBe(false);
+	});
+	it('restores blueprint identity without treating a storage key as a UUID', async () => {
+		const identity = { uuid: '401db6fe-658d-4712-a8f7-045e2ef31797', name: 'Pier' };
+		const data = { id: 'saved-level', entities: [] };
+		const authored = { ...data, ...identity };
+		expect(Value.Check(StageSchema, authored)).toBe(true);
+		expect(await StageFactory.createFromBlueprint(authored)).toMatchObject(identity);
+		expect(Value.Check(StageSchema, data)).toBe(true);
+		expect((await StageFactory.createFromBlueprint(data)).uuid).not.toBe(data.id);
 	});
 	it('should create a stage with a coral background', async () => {
 		const coral = new Color(Color.NAMES.coral);

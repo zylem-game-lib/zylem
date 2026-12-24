@@ -7,6 +7,9 @@ export { standardShader } from '../lib/graphics/shaders/standard.shader';
 export { objectVertexShader } from '../lib/graphics/shaders/vertex/object.shader';
 
 // Material types and helpers
+export { loadImage, drawSpriteFrame, drawRepeatedImage } from '../lib/graphics/canvas-images';
+export type { ImageRegion, ImageRepeat, SpriteFrameOptions, RepeatedImageOptions } from '../lib/graphics/canvas-images';
+export { graphicsToDataURL, type GraphicsItem, type GraphicsSurfaceOptions } from '../lib/graphics/graphics-items';
 export type {
 	MaterialOptions,
 	ZylemShaderObject,

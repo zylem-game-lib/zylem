@@ -52,6 +52,10 @@ type ZylemSpriteOptions = GameEntityOptions & {
   animations?: SpriteAnimation[];
   size?: Vec3Input;
   collisionSize?: Vec3Input;
+  /** Draw higher values later within the same render group. Default 0. */
+  renderOrder?: number;
+  /** Write to the depth buffer. Disable for layered, translucent art. Default true. */
+  depthWrite?: boolean;
 };
 
 import { commonDefaults } from './common';
@@ -127,6 +131,10 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
       this.createSpriteFromSheet(this.options.sheet);
     } else {
       this.createSpritesFromImages(this.options?.images || []);
+    }
+    for (const sprite of this.sprites) {
+      sprite.renderOrder = this.options.renderOrder ?? 0;
+      sprite.material.depthWrite = this.options.depthWrite ?? true;
     }
     this.createAnimations(this.options?.animations || []);
 
@@ -204,6 +212,13 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
       };
       this.animations.set(name, internalAnimation);
     });
+  }
+
+  /** Change the draw order of every frame without reordering the parent group. */
+  setRenderOrder(order: number): this {
+    this.options.renderOrder = order;
+    for (const sprite of this.sprites) sprite.renderOrder = order;
+    return this;
   }
 
   setSprite(key: string) {

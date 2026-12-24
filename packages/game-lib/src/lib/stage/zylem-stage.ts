@@ -20,7 +20,7 @@ import { Color, Vector3 } from 'three';
 import { ZylemWorld } from '../collision/world';
 import { ZylemScene } from '../graphics/zylem-scene';
 import { RenderStrategyManager } from '../graphics/render-strategy-manager';
-import { resetStageVariables, setStageBackgroundColor, setStageBackgroundImage, setStageVariables, clearVariables, initialStageState } from './stage-state';
+import { resetStageVariables, setStageBackgroundColor, setStageBackgroundImage, setStageVariables, clearVariables, initialStageState, stageState } from './stage-state';
 
 import { GameEntityInterface } from '../types/entity-types';
 import { debugState, isEditorInteractionActive } from '../debug/debug-state';
@@ -61,6 +61,10 @@ import type { GameInputConfig } from '../game/game-interfaces';
 export type { LoadingEvent };
 
 export interface ZylemStageConfig {
+	/** Wrapper identity, stable for every load of this stage. */
+	uuid?: string;
+	/** Display name. Multiple stages may share a name. */
+	name?: string;
 	/** Input overrides merged over the game's defaults while this stage is active. */
 	input?: GameInputConfig;
 	background?: StageBackground;
@@ -134,6 +138,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 	/** Play-mode hover, drop, and click-to-place. Suspended while the editor tools are live. */
 	readonly pointerDelegate: StagePointerDelegate;
 
+	/** Per-load id for navigation and lifecycle events. The wrapper owns the stable UUID. */
 	uuid: string;
 	wrapperRef: Stage | null = null;
 	camera?: CameraWrapper;
@@ -162,7 +167,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 	 * Create a new stage.
 	 * @param options Stage options: partial config, camera, and initial entities or factories
 	 */
-	constructor(options: StageOptions = []) {
+	constructor(options: StageOptions = [], stageIndex = 0) {
 		super();
 		this.world = null;
 		this.scene = null;
@@ -198,6 +203,8 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		// Update state with resolved config
 		this.state = {
 			...this.state,
+			uuid: parsed.config.uuid,
+			name: parsed.config.name ?? `Stage ${stageIndex + 1}`,
 			input: parsed.config.input,
 			inputs: parsed.config.inputs,
 			backgroundColor: parsed.config.backgroundColor,
@@ -214,11 +221,14 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 			entities: [],
 		};
 
+		this.loadingDelegate.setStageContext(this.state.name!, stageIndex, this.state.uuid);
 		this.gravity = parsed.config.gravity ?? new Vector3(0, 0, 0);
 	}
 
 	private setState() {
 		const { backgroundColor, backgroundImage } = this.state;
+		stageState.uuid = this.state.uuid;
+		stageState.name = this.state.name;
 		const color = backgroundColor instanceof Color ? backgroundColor : new Color(backgroundColor);
 		setStageBackgroundColor(color);
 		setStageBackgroundImage(backgroundImage);
@@ -550,6 +560,8 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		this.cameraRef = null;
 		this.cameraManagerRef = null;
 
+		stageState.uuid = undefined;
+		stageState.name = undefined;
 		// Clear reactive stage variables on unload.
 		resetStageVariables();
 		clearVariables(this);

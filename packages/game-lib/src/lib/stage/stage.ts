@@ -8,7 +8,9 @@
  * and event helpers) that survives stage reloads, while `ZylemStage` owns the
  * disposable per-load runtime. `createStage(...)` is the entry point.
  */
+import { MathUtils } from 'three';
 import { LevelReadiness } from '../level/level-readiness';
+import { isConfigObject } from '../core/utility/options-parser';
 import { BaseNode } from '../core/base-node';
 import { DestroyFunction, SetupContext, SetupFunction, UpdateFunction } from '../core/base-node-life-cycle';
 import { LoadingEvent, StageOptionItem, StageOptions, ZylemStage, ZylemStageConfig } from './zylem-stage';
@@ -34,6 +36,9 @@ type AnyNode = NodeLike | Promise<NodeLike>;
 type EntityInput = AnyNode | (() => AnyNode) | (() => Promise<any>);
 
 export class Stage {
+	/** Stable across reloads. Each wrappedStage has its own runtime UUID. */
+	readonly uuid: string;
+	readonly name?: string;
 	wrappedStage: ZylemStage | null;
 
 	/** Navigation for the loaded stage. Null before load or after teardown. */
@@ -48,7 +53,7 @@ export class Stage {
 	private setupCallbacks: Array<SetupFunction<ZylemStage>> = [];
 	private updateCallbacks: Array<UpdateFunction<ZylemStage>> = [];
 	private destroyCallbacks: Array<DestroyFunction<ZylemStage>> = [];
-	private pendingLoadingCallbacks: Array<(event: LoadingEvent) => void> = [];
+	private loadingCallbacks = new Set<(event: LoadingEvent) => void>();
 
 	// Event delegate for dispatch/listen API
 	private eventDelegate = new EventEmitterDelegate<StageEvents>();
@@ -82,8 +87,12 @@ export class Stage {
 		this.options = options;
 		this.wrappedStage = null;
 
-		const stageConfig = this.options[0] as Partial<ZylemStageConfig> | undefined;
-		assetManager.prepareGLTFRuntime(resolveGLTFLoaderConfig(stageConfig?.assetLoaders?.gltf));
+		// Multiple config arguments merge in order. A camera or entity may also
+		// have a name and UUID, but neither supplies the stage's identity.
+		const config: Partial<ZylemStageConfig> = Object.assign({}, ...options.filter(isConfigObject));
+		this.uuid = config.uuid?.trim() || MathUtils.generateUUID();
+		this.name = config.name?.trim() || undefined;
+		assetManager.prepareGLTFRuntime(resolveGLTFLoaderConfig(config.assetLoaders?.gltf));
 	}
 
 	/**
@@ -111,17 +120,17 @@ export class Stage {
 		return this.selectedCursorState ?? null;
 	}
 
-	async load(id: string, camera?: ZylemCamera | CameraWrapper | null, rendererManager?: RendererManager | null) {
+	async load(id: string, camera?: ZylemCamera | CameraWrapper | null, rendererManager?: RendererManager | null, stageIndex = 0) {
 		// A second load drops the previous runtime. Its pointer listeners have
 		// to come off too, or the abandoned stage stays in the membership set.
 		this.wrappedStage?.pointerDelegate.dispose();
 		this.wrappedStage?.closeLevel();
 		stageState.entities = [];
 		// Combine original options with pending entities, then clear pending
-		const loadOptions = [...this.options, ...this._pendingEntities] as StageOptions;
+		const loadOptions = [...this.options, ...this._pendingEntities, { uuid: this.uuid, name: this.name }];
 		this._pendingEntities = [];
 		
-		this.wrappedStage = new ZylemStage(loadOptions);
+		this.wrappedStage = new ZylemStage(loadOptions, stageIndex);
 		this.wrappedStage.wrapperRef = this;
 		// Held by the runtime stage until its setup, which runs after this load.
 		if (this.levelDocument) {
@@ -131,14 +140,13 @@ export class Stage {
 			this.wrappedStage.pointerDelegate.arm(this.pendingPlacement);
 		}
 
-		// Flush pending loading callbacks BEFORE load so we catch start/progress events
-		this.pendingLoadingCallbacks.forEach(cb => {
-			this.wrappedStage!.onLoading(cb);
-		});
-		this.pendingLoadingCallbacks = [];
-
 		const zylemCamera = camera instanceof CameraWrapper ? camera.cameraRef : camera;
 		const runtime = this.wrappedStage;
+		// Subscribers follow this wrapper across loads. Ignore abandoned runtimes.
+		runtime.onLoading(event => {
+			if (runtime !== this.wrappedStage) return;
+			for (const callback of this.loadingCallbacks) callback(event);
+		});
 		this.beforeLoadReady?.resolve(runtime.whenLevelReady());
 		this.beforeLoadReady = undefined;
 		try {
@@ -283,13 +291,8 @@ export class Stage {
 	}
 
 	onLoading(callback: (event: LoadingEvent) => void) {
-		if (!this.wrappedStage) { 
-			this.pendingLoadingCallbacks.push(callback);
-			return () => {
-				this.pendingLoadingCallbacks = this.pendingLoadingCallbacks.filter(c => c !== callback);
-			};
-		}
-		return this.wrappedStage.onLoading(callback);
+		this.loadingCallbacks.add(callback);
+		return () => { this.loadingCallbacks.delete(callback); };
 	}
 
 	/**

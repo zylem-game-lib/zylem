@@ -53,6 +53,10 @@ export type {
 // graphics-only surface explicitly to avoid duplicate `export *` conflicts.
 export {
 	standardShader,
+	graphicsToDataURL,
+	loadImage,
+	drawSpriteFrame,
+	drawRepeatedImage,
 	objectVertexShader,
 	isTSLShader,
 	isGLSLShader,
@@ -97,6 +101,12 @@ export {
 } from './graphics';
 export type {
 	ZylemShaderObject,
+	ImageRegion,
+	ImageRepeat,
+	GraphicsItem,
+	GraphicsSurfaceOptions,
+	SpriteFrameOptions,
+	RepeatedImageOptions,
 	ZylemTSLShader,
 	ZylemShader,
 	ZylemPostEffect,

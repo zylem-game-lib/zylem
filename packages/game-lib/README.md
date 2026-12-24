@@ -81,6 +81,92 @@ ball.onUpdate(({ me, inputs, delta }) => {
 createGame(ball).start();
 ```
 
+## Drawing layers and scrolling backgrounds
+
+Use a canvas layer when the game needs a custom drawing. Its pixel resolution is independent
+of its size in the world. A parallax layer copies its image crop once and scrolls it with the
+current 2D camera. The stage manages both layers and releases their textures on unload.
+Neither layer creates a physics body.
+
+This example uses an atlas with a 256 × 64 mountain strip and a row of 16 × 16 ground tiles,
+plus a four-column sprite sheet with 24 × 24 frames.
+
+```ts
+import { createCamera, createStage, Perspectives } from '@zylem/game-lib/core';
+import { createCanvasLayer, createParallaxLayer, createSprite } from '@zylem/game-lib/entity';
+import { loadImage, type GraphicsItem } from '@zylem/game-lib/graphics';
+
+const [landscape, gems] = await Promise.all([loadImage('/landscape.png'), loadImage('/gems.png')]);
+const camera = createCamera({ perspective: Perspectives.Fixed2D, position: [160, 90, 12], zoom: 180 });
+const stage = createStage({ defaultLighting: false }, camera);
+const mountains = createParallaxLayer({
+  image: landscape, source: [0, 0, 256, 64], x: 0, y: 110, z: -2,
+  tileWidth: 512, tileHeight: 128, repeatX: 'mirror', factor: [0.35, 1],
+  pixelArt: true, pixelSnap: true, renderOrder: -2,
+});
+const ground = createCanvasLayer({
+  width: 320, height: 32, position: [160, 16, -1], pixelArt: true, renderOrder: -1,
+});
+const tiles: readonly GraphicsItem[] = [
+  {
+    type: 'repeat', image: landscape,
+    source: [0, 64, 16, 16], x: 0, y: 16, width: 320, height: 16,
+  },
+  { type: 'frame', image: gems, frame: 2, columns: 4, width: 24, height: 24, x: 160, y: 12 },
+];
+ground.onSetup(() => ground.setContent(tiles));
+const hero = createSprite({
+  images: [{ name: 'hero', file: '/hero.png' }], position: [80, 32, 0],
+  size: [32, 32, 1], renderOrder: 1, depthWrite: false,
+});
+stage.add(mountains, ground, hero);
+```
+
+The parallax origin is the tile's top left in world coordinates, with Y increasing upward.
+Each factor controls apparent scrolling relative to the viewport's top left. Use 0 to follow
+the screen, 1 for normal world movement, or a fraction to suggest distance. Use `repeatX` and
+`repeatY` to choose `'none'`, `'repeat'`, or `'mirror'` independently. A single horizontal strip
+is the default. Pixel snapping assumes one world unit per logical pixel.
+
+Canvas layers use raster pixels with Y increasing downwards. `setContent(items)` clears the whole
+layer, draws the items in order and requests one texture update. An empty list clears the layer.
+Items use the top left as their anchor, except frames and ellipses use their centre, polygons
+use their vertices, and text uses its baseline. Use `{ originX, originY }` as the second argument
+to offset all items after clearing. For example, `{ originY: 20 }` draws Y = −20 at the top edge.
+
+Use `image` for a full image or an atlas crop, `repeat` for tiling and `frame` for a sprite sheet.
+Each accepts a decoded image, such as the result of `loadImage`. Rectangles, ellipses and polygons
+support outlines and solid or linear gradient fills. All items support `opacity` from 0 to 1.
+Measure a label using the same CSS font as its text item.
+
+```ts
+const hud = createCanvasLayer({ width: 320, height: 180, stickToViewport: true, renderOrder: 10 });
+const font = '14px monospace';
+function showScore(score: number) {
+  const text = String(score);
+  const width = Math.ceil(hud.measureText(text, font)) + 16;
+  hud.setContent([
+    {
+      type: 'rect', x: 8, y: 8, width, height: 24, radius: 4,
+      fill: { from: [0, 8], to: [0, 32], stops: [[0, '#264476'], [1, '#111835']] },
+    },
+    { type: 'text', text, font, x: 16, y: 25, fill: '#ffffff' },
+  ]);
+}
+stage.add(hud.onSetup(() => showScore(0)));
+```
+
+For a small static icon or particle mask, `graphicsToDataURL({ width, height, pixelArt: true }, items)`
+from `@zylem/game-lib/graphics` returns a PNG data URL suitable for an image or texture. Generate it
+once while loading the assets. Animated layers can update in place with `setContent`.
+
+For custom painting, `draw(ctx => ...)` preserves existing pixels and restores the context state.
+The `drawRepeatedImage` and `drawSpriteFrame` helpers accept the same options as repeat and frame
+items. Use `resize(width, height)` to change the raster and `setBounds(centerX,
+centerY, width, height, z)` to place it in the world. For a full-screen overlay, set
+`stickToViewport: true`. Toggle a layer with `setVisible(false)` and use `hero.setRenderOrder(3)`
+to move the sprite's drawing ahead of lower orders within a render group.
+
 ## In-game fonts
 
 Use a shared font for HUD labels or world-space text. Each face loads on first use.

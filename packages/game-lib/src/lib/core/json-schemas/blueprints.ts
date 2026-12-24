@@ -20,10 +20,11 @@ export const EntitySchema = Type.Object(
 	{ $id: 'EntityBlueprint', title: 'EntityBlueprint', additionalProperties: false },
 );
 
-/** Stage blueprint: id, optional name, entities, and optional asset URLs. */
+/** The storage id is separate from the stage's stable UUID and display name. */
 export const StageSchema = Type.Object(
 	{
 		id: Type.String(),
+		uuid: Type.Optional(Type.String()),
 		name: Type.Optional(Type.String()),
 		entities: Type.Array(EntitySchema),
 		assets: Type.Optional(Type.Array(Type.String())),

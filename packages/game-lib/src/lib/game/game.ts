@@ -3,7 +3,7 @@ import { DestroyFunction, SetupFunction, UpdateFunction } from '../core/base-nod
 import { IGame, StageNavigationOptions } from '../core/interfaces';
 import { setPaused } from '../debug/debug-state';
 import { BaseGlobals, GameInputConfig } from './game-interfaces';
-import { convertNodes, GameOptions, hasStages, extractGlobalsFromOptions } from '../core/utility/nodes';
+import { convertNodes, GameOptions, gameStages, extractGlobalsFromOptions } from '../core/utility/nodes';
 import {
 	resolveGameConfig,
 	type DeviceProfile,
@@ -45,7 +45,14 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 
 	constructor(options: GameOptions<TGlobals>) {
 		this.options = options;
-		if (!hasStages(options)) {
+		const stages = gameStages(options);
+		const ids = new Set<string>();
+		for (const stage of stages) {
+			const id = stage.uuid.toLowerCase();
+			if (ids.has(id)) throw new Error(`Duplicate stage UUID: ${stage.uuid}`);
+			ids.add(id);
+		}
+		if (!stages.length) {
 			this.options.push(createStage());
 		}
 		// Initialize globals immediately so onGlobalChange subscriptions work

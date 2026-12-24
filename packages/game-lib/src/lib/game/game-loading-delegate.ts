@@ -6,6 +6,7 @@ import { zylemEventBus, type GameLoadingPayload } from '../events';
  */
 export interface GameLoadingEvent {
 	type: 'start' | 'progress' | 'complete';
+	stageUuid?: string;
 	stageName?: string;
 	stageIndex?: number;
 	message: string;
@@ -61,15 +62,17 @@ export class GameLoadingDelegate {
 	 * @param stage The stage to wire up
 	 * @param stageIndex The index of the stage
 	 */
-	wireStageLoading(stage: { uuid?: string; onLoading: (cb: (event: LoadingEvent) => void) => () => void | void }, stageIndex: number): void {
-        const unsub = stage.onLoading((event: LoadingEvent) => {
+	wireStageLoading(stage: { uuid?: string; name?: string; onLoading: (cb: (event: LoadingEvent) => void) => (() => void) | void }, stageIndex: number): void {
+		this.unwireAllStages();
+		const unsub = stage.onLoading((event: LoadingEvent) => {
 			this.emit({
 				type: event.type,
 				message: event.message ?? '',
 				progress: event.progress ?? 0,
 				current: event.current,
 				total: event.total,
-				stageName: stage.uuid ?? `Stage ${stageIndex}`,
+				stageUuid: stage.uuid ?? event.stageUuid,
+				stageName: stage.name ?? event.stageName ?? `Stage ${stageIndex + 1}`,
 				stageIndex,
 			});
 		});

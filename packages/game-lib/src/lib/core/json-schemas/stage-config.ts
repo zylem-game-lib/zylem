@@ -124,6 +124,8 @@ export const AmbientOcclusionSchema = Type.Union(
  */
 export const StageConfigJsonSchema = Type.Object(
 	{
+		uuid: Type.Optional(Type.String()),
+		name: Type.Optional(Type.String()),
 		input: Type.Optional(GameInputConfigSchema),
 		inputs: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String()))),
 		backgroundColor: Type.Optional(ColorJsonSchema),

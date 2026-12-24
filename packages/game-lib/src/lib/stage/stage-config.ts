@@ -56,6 +56,10 @@ export function resolveGLTFLoaderConfig(
  * Stage configuration type for user-facing options.
  */
 export type StageConfigLike = Partial<{
+	/** Stable stage identity. Generated once on creation if omitted. */
+	uuid: string;
+	/** Human-readable label for the editor and loading screens. */
+	name: string;
 	input: GameInputConfig;
 	inputs: Record<string, string[]>;
 	/** Takes precedence over legacy background color/image/shader fields. */
@@ -106,6 +110,8 @@ export class StageConfig {
 		public ambientOcclusion: AmbientOcclusionOptions = false,
 		public background?: StageBackground,
 		public input?: GameInputConfig,
+		public uuid?: string,
+		public name?: string,
 	) { }
 }
 
@@ -186,6 +192,8 @@ export function parseStageOptions(options: any[] = []): ParsedStageOptions {
 		config.ambientOcclusion ? { ...config.ambientOcclusion } : false,
 		config.background ? structuredClone(config.background) : undefined,
 		config.input,
+		config.uuid,
+		config.name,
 	);
 
 	// Backward compat: first camera is the legacy `camera` field
