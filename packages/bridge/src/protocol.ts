@@ -95,13 +95,18 @@ export interface GameConfigPayload {
 export interface GameLoadingPayload {
 	phase: 'start' | 'progress' | 'complete';
 	progress?: number;
+	stageUuid?: string;
 	stageName?: string;
 	stageIndex?: number;
 }
 
 /** Stage configuration surfaced in the editor stage panel. */
 export interface StageConfigPayload {
+	/** Per-load runtime identity used to reject stale events. */
 	id: string;
+	/** Stable across reloads. Older games only send the runtime id. */
+	uuid?: string;
+	name?: string;
 	backgroundColor: string;
 	backgroundImage: string | null;
 	gravity: BridgeVec3;
