@@ -5,6 +5,7 @@ import { Perspectives, type PerspectiveType } from './perspective';
 import {
 	boxesWithinFitLimit,
 	clipRangeForBoxes,
+	framingDistance,
 	frustumHeightForFit,
 	perspectiveFovMatchingOrthographic,
 	pictureSize,
@@ -110,9 +111,7 @@ function captureFraming(camera: { position: Vector3; getWorldDirection(target: V
 } {
 	const direction = new Vector3();
 	camera.getWorldDirection(direction);
-	const toOrigin = new Vector3().sub(camera.position);
-	const along = toOrigin.dot(direction);
-	const distance = along > 1 ? along : 12;
+	const distance = framingDistance(camera.position, direction);
 	return {
 		lookAt: camera.position.clone().add(direction.multiplyScalar(distance)),
 		distance,
@@ -197,6 +196,11 @@ export class CameraManager implements EditorCameraHost {
 	 */
 	get primaryCamera(): ZylemCamera | null {
 		return this._activeCameras.length > 0 ? this._activeCameras[0] : null;
+	}
+
+	/** The gameplay projection stays available while an editor view owns the screen. */
+	get gameplayCamera(): ZylemCamera | null {
+		return this._editorViewLocked ? this.gameCameraToRestore() : this.primaryCamera;
 	}
 
 	/** True while an editor view is the main camera. */

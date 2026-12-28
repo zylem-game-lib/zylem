@@ -463,6 +463,71 @@ describe('level select arbitration', () => {
 	});
 });
 
+describe('level marker placement', () => {
+	const document: LevelDocument = {
+		version: 2,
+		solids: [],
+		doodads: [],
+		entities: [],
+		tilemap: {
+			source: 'empty.tmj',
+			pixelsPerUnit: 32,
+			tileWidth: 32,
+			tileHeight: 32,
+			renderOrder: 'right-down',
+			atlases: [],
+			layers: [],
+			collision: [],
+		},
+	};
+
+	it('snaps a spawn to the translation increment in empty space on the XY plane', () => {
+		const camera = new OrthographicCamera(-8, 8, 6, -6, 0.1, 500);
+		camera.position.z = 12;
+		camera.updateMatrixWorld();
+		const { session, gestures, click } = rig({ camera, cameraId: 'editor:front' });
+		session.sync(payload({ document, activeLayer: 'entity', placement: { kind: 'spawn' } }));
+		setSnapSettings({ ...DEFAULT_SNAP_SETTINGS, translate: 0.5 });
+		arm('add');
+
+		expect(click({ x: -3.3, y: -1.7, z: 0 })).toBe(true);
+		expect(gestures).toEqual([
+			{ kind: 'spawn', pose: { position: { x: -3.5, y: -1.5, z: 0 } } },
+		]);
+	});
+
+	it('places a rectangular trigger at the XY intersection without snapping when disabled', () => {
+		const point = { x: -1.23, y: -2.14, z: 0 };
+		const camera = perspectiveCamera(new Vector3(4, 6, 10), new Vector3());
+		const { session, gestures, click } = rig({ camera, cameraId: 'editor:free' });
+		const size = { x: 4, y: 1.5, z: 1 };
+		session.sync(payload({ document, activeLayer: 'entity', placement: { kind: 'trigger', size } }));
+		setSnapSettings({ ...DEFAULT_SNAP_SETTINGS, enabled: false });
+		arm('add');
+
+		click(point);
+		expect(gestures).toHaveLength(1);
+		const [trigger] = gestures;
+		if (trigger?.kind !== 'trigger' || !trigger.pose.position) throw new Error('Missing trigger');
+		expect(trigger.size).toEqual(size);
+		expectPoint(trigger.pose.position, point);
+	});
+
+	it('ignores a ray parallel to the tilemap but keeps ground placement for a 3D level', () => {
+		const { session, gestures, click } = rig();
+		const placement = { kind: 'trigger' as const, size: { x: 3, y: 2, z: 1 } };
+		const point = { x: 2.3, y: 0, z: -1.8 };
+		arm('add');
+		session.sync(payload({ document, activeLayer: 'entity', placement }));
+		click(point);
+		expect(gestures).toEqual([]);
+
+		session.sync(payload({ activeLayer: 'entity', placement }));
+		click(point);
+		expect(gestures).toEqual([{ ...placement, pose: { position: { x: 2, y: 0, z: -2 } } }]);
+	});
+});
+
 describe('level drawing', () => {
 	it('draws a box: footprint on the ground, a height, then a click', () => {
 		const { session, gestures, drag, click, rayAt } = rig();

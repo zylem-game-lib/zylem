@@ -8,6 +8,7 @@
  * normalized `ParsedStageOptions` that `ZylemStage` can consume directly.
  */
 import { Color, Vector3 } from 'three';
+import type { StageMetadata } from '@zylem/bridge';
 import { validateBackground, type StageBackground } from '../graphics/space/background-config';
 import { resolveAmbientOcclusion, type AmbientOcclusionOptions } from '../graphics/ambient-occlusion/config';
 import { BaseNode } from '../core/base-node';
@@ -60,6 +61,8 @@ export type StageConfigLike = Partial<{
 	uuid: string;
 	/** Human-readable label for the editor and loading screens. */
 	name: string;
+	/** Saved stage data shared by every load. */
+	metadata: StageMetadata;
 	input: GameInputConfig;
 	inputs: Record<string, string[]>;
 	/** Takes precedence over legacy background color/image/shader fields. */
@@ -112,6 +115,7 @@ export class StageConfig {
 		public input?: GameInputConfig,
 		public uuid?: string,
 		public name?: string,
+		public metadata: StageMetadata = {},
 	) { }
 }
 
@@ -194,6 +198,7 @@ export function parseStageOptions(options: any[] = []): ParsedStageOptions {
 		config.input,
 		config.uuid,
 		config.name,
+		config.metadata,
 	);
 
 	// Backward compat: first camera is the legacy `camera` field

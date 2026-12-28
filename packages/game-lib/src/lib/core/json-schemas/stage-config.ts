@@ -12,6 +12,23 @@ export const Vec3ComponentsSchema = Type.Tuple([Type.Number(), Type.Number(), Ty
 	title: 'Vec3Components',
 });
 
+const StagePositionSchema = Type.Object(
+	{ x: Type.Number(), y: Type.Number(), z: Type.Number() },
+	{ additionalProperties: false }
+);
+
+/** Saved world-space bounds, with null representing a measured empty stage. */
+export const StageMetadataSchema = Type.Object(
+	{
+		entityBounds: Type.Optional(Type.Union([
+			Type.Object({ min: StagePositionSchema, max: StagePositionSchema }, { additionalProperties: false }),
+			Type.Null(),
+		])),
+		entityCount: Type.Optional(Type.Integer({ minimum: 0 })),
+	},
+	{ title: 'StageMetadata', additionalProperties: false }
+);
+
 /** GLTF loader options that are JSON-serializable. */
 export const StageGLTFAssetLoaderConfigSchema = Type.Object(
 	{
@@ -126,6 +143,7 @@ export const StageConfigJsonSchema = Type.Object(
 	{
 		uuid: Type.Optional(Type.String()),
 		name: Type.Optional(Type.String()),
+		metadata: Type.Optional(StageMetadataSchema),
 		input: Type.Optional(GameInputConfigSchema),
 		inputs: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String()))),
 		backgroundColor: Type.Optional(ColorJsonSchema),

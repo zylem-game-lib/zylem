@@ -35,6 +35,7 @@ exports[`create a basic game > default configuration 1`] = `
       "inputConfig": null,
       "levelDocument": null,
       "loadingCallbacks": Set {},
+      "metadata": {},
       "name": undefined,
       "onInputConfigChanged": null,
       "options": [

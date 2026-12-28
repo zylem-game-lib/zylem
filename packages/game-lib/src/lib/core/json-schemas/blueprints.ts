@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { StageMetadataSchema } from './stage-config';
 
 /** 2D position tuple `[x, y]` used by blueprint entities. */
 export const Vector2Schema = Type.Tuple([Type.Number(), Type.Number()], {
@@ -26,6 +27,7 @@ export const StageSchema = Type.Object(
 		id: Type.String(),
 		uuid: Type.Optional(Type.String()),
 		name: Type.Optional(Type.String()),
+		metadata: Type.Optional(StageMetadataSchema),
 		entities: Type.Array(EntitySchema),
 		assets: Type.Optional(Type.Array(Type.String())),
 	},
@@ -116,7 +118,9 @@ export const EntityJsonSchema = Type.Union(
 export const StageJsonSchema = Type.Object(
 	{
 		id: Type.String(),
+		uuid: Type.Optional(Type.String()),
 		name: Type.Optional(Type.String()),
+		metadata: Type.Optional(StageMetadataSchema),
 		entities: Type.Array(EntityJsonSchema),
 		assets: Type.Optional(Type.Array(Type.String())),
 	},

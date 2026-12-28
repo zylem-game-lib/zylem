@@ -28,6 +28,10 @@ import {
 } from '@zylem/bridge';
 import { StageBodyKind, type EntityHandle, type SimulationColliderDefinition } from '@zylem/behaviors/core';
 import { EDITOR_CAMERAS, editorCamerasAreAttached } from '../camera/editor-camera-session';
+import { framingDistance, pictureSize } from '../camera/editor-view-frame';
+import { Perspectives } from '../camera/perspective';
+import { drawViewForCamera, viewPlaneFrame } from '../level/level-draw';
+import { StageGridBounds } from './stage-grid-bounds';
 import { ZylemStage } from './zylem-stage';
 import {
 	debugState,
@@ -93,6 +97,7 @@ const HUD_SELECTED_COLOR = '#ffd23f';
 
 const _placementBounds = new Box3();
 const _boundsSize = new Vector3();
+const _viewDirection = new Vector3();
 
 /**
  * Self-managing debug delegate that subscribes to `debugState` internally.
@@ -124,6 +129,8 @@ export class StageDebugDelegate {
 	private selectionBoundsPool: Box3[] = [];
 	private hoverBounds = new Box3();
 	private grid = new ConstructionGrid();
+	private readonly gridBounds: StageGridBounds;
+	private readonly unsubscribeGridEdits: () => void;
 	private levelSession: LevelSession;
 	/** The press belongs to the level session, through pointerup. */
 	private levelPointer = false;
@@ -133,6 +140,13 @@ export class StageDebugDelegate {
 
 	constructor(stage: ZylemStage, options?: StageDebugDelegateOptions) {
 		this.stage = stage;
+		this.gridBounds = new StageGridBounds(stage);
+		this.unsubscribeGridEdits = getZylemBridge().channel.onInternal('scene:operation', op => {
+			const { childrenMap, detachedMap } = stage.entityDelegate;
+			if (op.entries.some(({ uuid }) => childrenMap.has(uuid) || detachedMap.has(uuid))) {
+				this.refreshGridAfterEdit(op);
+			}
+		});
 		this.options = {
 			maxRayDistance: options?.maxRayDistance ?? 5_000,
 			addEntityFactory: options?.addEntityFactory ?? null,
@@ -157,6 +171,7 @@ export class StageDebugDelegate {
 		this.syncWithDebugState();
 		this.debugStateUnsubscribe = subscribe(debugState, () => {
 			this.syncWithDebugState();
+			this.syncGrid();
 		});
 
 		this.entityResolverUnregister = registerDebugEntityResolver((uuid) =>
@@ -207,7 +222,8 @@ export class StageDebugDelegate {
 		this.levelSession.sync(payload);
 		this.stage.navigation.sync(payload.document);
 		this.syncTransformTool();
-		this.syncGrid();
+		const edited = payload.documentChange ? payload.documentChange === 'edit' : this.levelSession.toolsEnabled;
+		this.syncGrid(edited);
 	}
 
 	/** Respawn the document for play: hull collision, hidden brush faces, live zones. */
@@ -391,7 +407,6 @@ export class StageDebugDelegate {
 	 */
 	private syncWithDebugState(): void {
 		this.syncToolMode();
-		this.syncGrid();
 
 		const enabled = debugState.enabled;
 		if (enabled === this.lastDebugEnabled) return;
@@ -445,10 +460,25 @@ export class StageDebugDelegate {
 		this.transformTool.setMode(entityGizmo ? (tool as TransformTool) : null);
 	}
 
-	private syncGrid(): void {
+	private refreshGridAfterEdit(op: SceneOperationPayload): void {
+		if (op.kind === 'swatch') return;
+		this.syncGrid(true);
+	}
+
+	syncGrid(edited = false): void {
+		// A pending level can mount before the stage has finished spawning its actors.
+		if (!this.stage.hasSetup) return;
+		this.grid.setVisible(debugState.gridVisible);
+		if (!this.grid.visible && !edited) return;
+		const bounds = this.gridBounds.get(this.levelSession.gridDocument, edited);
 		const scene = this.stage.scene?.scene;
-		if (!scene) return;
+		if (!scene || !this.grid.visible) return;
 		this.grid.addTo(scene);
+		const gameplay = this.stage.cameraManagerRef?.gameplayCamera ?? this.stage.cameraRef;
+		const camera = gameplay?.camera;
+		const screen = camera
+			? pictureSize(camera, framingDistance(camera.position, camera.getWorldDirection(_viewDirection)))
+			: { width: 20, height: 20 };
 		const tileGrid = this.levelSession.tilemapGrid;
 		const draw = this.levelSession.drawPlane;
 		if (draw) {
@@ -459,10 +489,13 @@ export class StageDebugDelegate {
 			this.grid.setPlane(tileGrid.frame, tileGrid.focus);
 		} else {
 			this.grid.setIncrement(getSnapSettings().translate);
-			this.grid.setPlane(null);
+			const viewId = this.stage.cameraManagerRef?.activeEditorCameraId() ?? null;
+			const flat = gameplay?._perspective === Perspectives.Fixed2D || gameplay?._perspective === Perspectives.Flat2D;
+			const view = drawViewForCamera(viewId) ?? (flat ? 'front' : 'top');
+			this.getDebugViewCamera()?.camera.getWorldDirection(_viewDirection);
+			this.grid.setPlane(view === 'top' ? null : viewPlaneFrame(view, _viewDirection));
 		}
-		// The Show grid toggle, including while a level is being edited.
-		this.grid.setVisible(debugState.gridVisible);
+		this.grid.setCoverage(bounds, screen);
 	}
 
 	/** Initialize DOM listeners. The rendering camera stays whatever the editor selected. */
@@ -483,7 +516,6 @@ export class StageDebugDelegate {
 	private deactivate(): void {
 		this.disposeDebugVisuals();
 		this.transformTool.cancelDrag();
-		this.grid.setVisible(false);
 		this.rebindPostProcessing(this.getDebugViewCamera());
 	}
 
@@ -938,6 +970,7 @@ export class StageDebugDelegate {
 		this.marquee.dispose();
 		this.transformTool.dispose();
 		this.swatchApplier?.dispose();
+		this.unsubscribeGridEdits();
 		this.grid.dispose();
 		this.deactivate();
 		// Not part of `deactivate()`: the cursor and ghost survive debug mode
@@ -985,6 +1018,7 @@ export class StageDebugDelegate {
 				this.ensureSwatchApplier()?.applySceneOperation(op, direction);
 				break;
 		}
+		this.refreshGridAfterEdit(op);
 	}
 
 	/** The mouse ray in world space, from the last pointer position. */

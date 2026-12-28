@@ -112,7 +112,7 @@ import type { SimulationColliderDefinition } from '@zylem/behaviors/core';
 import type { EntityPlacement } from '@zylem/bridge';
 import { EMPTY_LEVEL_READY, LevelReadiness } from './level-readiness';
 import { buildTilemapVisual, tilemapCollision, type TilemapVisual } from './tilemap-play';
-import { isTilemapTool, TilemapSession } from './tilemap-session';
+import { isTilemapTool, rayToXY, TilemapSession } from './tilemap-session';
 import { TerrainStroke } from './terrain-stroke';
 
 export interface LevelZoneSpawn {
@@ -445,10 +445,15 @@ export class LevelSession {
 		return this.tilemapSession.commitPolygon(this.payload);
 	}
 
-	/** XY grid plane & cell step when editing a 2D tilemap. */
+	/** Includes authored placements that have no spawned entity in the scene. */
+	get gridDocument(): LevelDocument | null {
+		return this.payload?.document ?? null;
+	}
+
+	/** XY grid plane & cell step for a 2D tilemap. */
 	get tilemapGrid(): { frame: BrushFrame; focus: BrushVec3; step: number } | null {
 		const map = this.payload?.document.tilemap;
-		if (!map || !this.isEditing) return null;
+		if (!map) return null;
 		const layer = map.layers[0];
 		const step = map.tileWidth / Math.max(map.pixelsPerUnit, 1);
 		const width = ((layer?.width ?? 16) * map.tileWidth) / Math.max(map.pixelsPerUnit, 1);
@@ -486,6 +491,10 @@ export class LevelSession {
 	sync(payload: LevelSyncPayload): void {
 		if (this.held?.kind === 'terrain') this.cancelHeld();
 		const previousMode = this.elementMode();
+		// Keep the document identity stable for the grid on selection and tool changes.
+		if (payload.documentChange === 'none' && this.isEditing && this.payload) {
+			payload = { ...payload, document: this.payload.document };
+		}
 		this.mode = 'edit';
 		this.payload = payload;
 		activeDocument = payload.document;
@@ -1581,9 +1590,13 @@ export class LevelSession {
 		}
 	}
 
-	private placeArmed(ray: GizmoRay): void {
-		const placement = this.payload?.placement;
-		if (!placement) return;
+	private placementPosition(ray: GizmoRay): BrushVec3 | null {
+		// Markers belong on the map plane even where a collider sits in front of it.
+		const kind = this.payload?.placement?.kind;
+		if (this.payload?.document.tilemap && (kind === 'spawn' || kind === 'trigger')) {
+			const xy = rayToXY(ray);
+			return xy ? snapPoint({ ...xy, z: 0 }, this.snapStep()) : null;
+		}
 		let hit = this.host.physicsHit(ray);
 		const surface = this.terrain.size ? this.picker.objectHit(ray) : null;
 		if (surface && this.terrain.has(surface.id) && (!hit || surface.distance < hit.distance)) {
@@ -1593,10 +1606,17 @@ export class LevelSession {
 			enabled: true,
 			translate: this.gridStep(),
 		});
-		if (!landed) return;
-		const pose = {
-			position: { x: landed.position.x, y: landed.position.y, z: landed.position.z },
-		};
+		if (!landed) return null;
+		const { x, y, z } = landed.position;
+		return { x, y, z };
+	}
+
+	private placeArmed(ray: GizmoRay): void {
+		const placement = this.payload?.placement;
+		if (!placement) return;
+		const position = this.placementPosition(ray);
+		if (!position) return;
+		const pose = { position };
 		if (placement.kind === 'doodad') {
 			this.host.publishGesture({
 				kind: 'doodad',
@@ -1631,7 +1651,7 @@ export class LevelSession {
 		}
 	}
 
-	/** Placement keeps a grid even with snapping off. */
+	/** Surface placement keeps a grid even with snapping off. */
 	private gridStep(): number {
 		const step = getSnapSettings().translate;
 		return step > 0 ? step : 1;

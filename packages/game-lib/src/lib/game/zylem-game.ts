@@ -816,6 +816,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			id: stage.wrappedStage.uuid,
 			uuid: stage.uuid,
 			name: state.name,
+			metadata: state.metadata,
 			backgroundColor: colorStr,
 			backgroundImage: state.backgroundImage,
 			gravity: {

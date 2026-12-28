@@ -14,7 +14,7 @@ import { EMPTY_LEVEL_READY, LevelReadiness } from '../level/level-readiness';
 import type { StageBackground } from '../graphics/space/background-config';
 import type { AmbientOcclusionOptions } from '../graphics/ambient-occlusion/config';
 import { NavigationSession } from '../navigation/navigation-session';
-import { getZylemBridge, type BridgeVec3, type LevelDocument } from '@zylem/bridge';
+import { getZylemBridge, type BridgeVec3, type LevelDocument, type StageMetadata } from '@zylem/bridge';
 import { Color, Vector3 } from 'three';
 
 import { ZylemWorld } from '../collision/world';
@@ -65,6 +65,7 @@ export interface ZylemStageConfig {
 	uuid?: string;
 	/** Display name. Multiple stages may share a name. */
 	name?: string;
+	metadata?: StageMetadata;
 	/** Input overrides merged over the game's defaults while this stage is active. */
 	input?: GameInputConfig;
 	background?: StageBackground;
@@ -107,7 +108,7 @@ type PostPhysicsBehaviorSystem = {
 export type StageOptionItem = Partial<ZylemStageConfig> | CameraWrapper | StageEntityInput;
 export type StageOptions = StageOptionItem[];
 
-export type StageState = ZylemStageConfig & { entities: GameEntityInterface[] };
+export type StageState = ZylemStageConfig & { metadata: StageMetadata; entities: GameEntityInterface[] };
 
 const STAGE_TYPE = 'Stage';
 
@@ -124,7 +125,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 	public type = STAGE_TYPE;
 	readonly navigation: NavigationSession;
 
-	state: StageState = { ...initialStageState };
+	state: StageState = { ...initialStageState, metadata: {} };
 	gravity: Vector3 | Vec3Components;
 
 	world: ZylemWorld | null;
@@ -205,6 +206,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 			...this.state,
 			uuid: parsed.config.uuid,
 			name: parsed.config.name ?? `Stage ${stageIndex + 1}`,
+			metadata: parsed.config.metadata,
 			input: parsed.config.input,
 			inputs: parsed.config.inputs,
 			backgroundColor: parsed.config.backgroundColor,
@@ -375,6 +377,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		const level = this.pendingLevel;
 		this.pendingLevel = null;
 		if (level) this.debugDelegate.playLevel(level);
+		else this.debugDelegate.syncGrid();
 		this.pendingLevelReady?.resolve(this.debugDelegate.whenLevelReady());
 		this.pendingLevelReady = undefined;
 	}
@@ -520,7 +523,11 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 		// An armed tool ticks here too, not just debug mode: the delegate decides
 		// which of its layers apply. Gating the whole delegate on `enabled` meant
 		// the Add tool drew no preview and swallowed clicks with debug switched off.
-		if (!isEditorInteractionActive()) return;
+		if (!isEditorInteractionActive()) {
+			// Resizes and late spawns also affect a grid shown without any tool armed.
+			if (debugState.gridVisible) this.debugDelegate?.syncGrid();
+			return;
+		}
 		beginStageFrameSection('debugUpdate');
 		this.debugDelegate?.update();
 		endStageFrameSection();

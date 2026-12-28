@@ -12,6 +12,12 @@ export interface PictureSize {
 	height: number;
 }
 
+/** Distance to the look-at used when the editor copies the gameplay camera. */
+export function framingDistance(position: Vector3, direction: Vector3): number {
+	const along = -position.dot(direction);
+	return along > 1 ? along : 12;
+}
+
 /** World size of the gameplay picture at `distance` along its view, not the far clip. */
 export function pictureSize(camera: Camera, distance: number): PictureSize {
 	if (camera instanceof PerspectiveCamera) {

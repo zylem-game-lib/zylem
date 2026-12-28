@@ -13,7 +13,9 @@ import { EntityFactory } from '../entities/entity-factory';
 
 export const StageFactory = {
   async createFromBlueprint(blueprint: StageBlueprint): Promise<Stage> {
-    const stage = createStage({ uuid: blueprint.uuid, name: blueprint.name });
+    // StageManager saves this blueprint when leaving, including any newly measured bounds.
+    blueprint.metadata ??= {};
+    const stage = createStage({ uuid: blueprint.uuid, name: blueprint.name, metadata: blueprint.metadata });
 
     if (blueprint.entities) {
       for (const entityBlueprint of blueprint.entities) {

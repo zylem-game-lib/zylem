@@ -29,7 +29,7 @@ import type { EntityRepresentative } from './entity-representative';
 import type { ArmPlacementOptions, PlacementSession } from './placement-session';
 import { usesManagedRenderPath } from '../graphics/render-category';
 import type { BaseEntityInterface } from '../types/entity-types';
-import type { BridgeVec3, LevelDocument } from '@zylem/bridge';
+import type { BridgeVec3, LevelDocument, StageMetadata } from '@zylem/bridge';
 
 type NodeLike = { create: Function };
 type AnyNode = NodeLike | Promise<NodeLike>;
@@ -38,7 +38,11 @@ type EntityInput = AnyNode | (() => AnyNode) | (() => Promise<any>);
 export class Stage {
 	/** Stable across reloads. Each wrappedStage has its own runtime UUID. */
 	readonly uuid: string;
+	/** Only an explicitly supplied UUID can identify the same stage across sessions. */
+	declare readonly authoredUuid?: string;
 	readonly name?: string;
+	/** Shared with each runtime so measurements survive a stage reload. */
+	readonly metadata: StageMetadata;
 	wrappedStage: ZylemStage | null;
 
 	/** Navigation for the loaded stage. Null before load or after teardown. */
@@ -90,8 +94,11 @@ export class Stage {
 		// Multiple config arguments merge in order. A camera or entity may also
 		// have a name and UUID, but neither supplies the stage's identity.
 		const config: Partial<ZylemStageConfig> = Object.assign({}, ...options.filter(isConfigObject));
-		this.uuid = config.uuid?.trim() || MathUtils.generateUUID();
+		const authoredUuid = config.uuid?.trim();
+		if (authoredUuid) this.authoredUuid = authoredUuid;
+		this.uuid = this.authoredUuid ?? MathUtils.generateUUID();
 		this.name = config.name?.trim() || undefined;
+		this.metadata = config.metadata ?? {};
 		assetManager.prepareGLTFRuntime(resolveGLTFLoaderConfig(config.assetLoaders?.gltf));
 	}
 
@@ -121,13 +128,25 @@ export class Stage {
 	}
 
 	async load(id: string, camera?: ZylemCamera | CameraWrapper | null, rendererManager?: RendererManager | null, stageIndex = 0) {
-		// A second load drops the previous runtime. Its pointer listeners have
-		// to come off too, or the abandoned stage stays in the membership set.
-		this.wrappedStage?.pointerDelegate.dispose();
-		this.wrappedStage?.closeLevel();
+		// Stop the old grid before closing the level. Measuring the empty scene
+		// during teardown would overwrite the metadata shared by both loads.
+		const previous = this.wrappedStage;
+		if (previous) {
+			previous.pointerDelegate.dispose();
+			if (previous.debugDelegate) {
+				previous.debugDelegate.dispose();
+				previous.debugDelegate = null;
+				previous.navigation.clear();
+			}
+			previous.closeLevel();
+		}
 		stageState.entities = [];
 		// Combine original options with pending entities, then clear pending
-		const loadOptions = [...this.options, ...this._pendingEntities, { uuid: this.uuid, name: this.name }];
+		const loadOptions = [
+			...this.options,
+			...this._pendingEntities,
+			{ uuid: this.uuid, name: this.name, metadata: this.metadata },
+		];
 		this._pendingEntities = [];
 		
 		this.wrappedStage = new ZylemStage(loadOptions, stageIndex);

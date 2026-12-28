@@ -99,6 +99,8 @@ export class StageEntityDelegate implements BehaviorHost {
 
 	/** UUID → BaseNode map of all live entities. */
 	readonly childrenMap: Map<string, BaseNode> = new Map();
+	/** Advances even if a removal and a spawn in one frame keep the same count. */
+	membershipVersion = 0;
 
 	/** UUID → BaseNode map populated when debug mode is active. */
 	readonly debugMap: Map<string, BaseNode> = new Map();
@@ -330,6 +332,7 @@ export class StageEntityDelegate implements BehaviorHost {
 	/** Add the entity to internal maps and notify listeners. */
 	addEntityToStage(entity: BaseNode): void {
 		this.childrenMap.set(entity.uuid, entity);
+		this.membershipVersion++;
 		if (debugState.enabled) {
 			this.debugMap.set(entity.uuid, entity);
 		}
@@ -400,7 +403,7 @@ export class StageEntityDelegate implements BehaviorHost {
 			this.scene.scene.remove(entity.mesh);
 		}
 
-		this.childrenMap.delete(uuid);
+		if (this.childrenMap.delete(uuid)) this.membershipVersion++;
 		this.debugMap.delete(uuid);
 		emitPointerMembership(entity, false);
 
@@ -729,6 +732,7 @@ export class StageEntityDelegate implements BehaviorHost {
 		this.detachedMap.clear();
 
 		this.childrenMap.clear();
+		this.membershipVersion++;
 		this.debugMap.clear();
 		this.entityAddedHandlers = [];
 
