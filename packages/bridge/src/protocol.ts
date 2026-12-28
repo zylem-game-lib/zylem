@@ -100,6 +100,18 @@ export interface GameLoadingPayload {
 	stageIndex?: number;
 }
 
+/** World-space extremes of entity positions, before any camera-dependent grid padding. */
+export interface StageEntityBounds {
+	min: BridgeVec3;
+	max: BridgeVec3;
+}
+
+export interface StageMetadata {
+	/** Absent until measured. An empty stage has null bounds. */
+	entityBounds?: StageEntityBounds | null;
+	entityCount?: number;
+}
+
 /** Stage configuration surfaced in the editor stage panel. */
 export interface StageConfigPayload {
 	/** Per-load runtime identity used to reject stale events. */
@@ -107,6 +119,7 @@ export interface StageConfigPayload {
 	/** Stable across reloads. Older games only send the runtime id. */
 	uuid?: string;
 	name?: string;
+	metadata?: StageMetadata;
 	backgroundColor: string;
 	backgroundImage: string | null;
 	gravity: BridgeVec3;
@@ -546,6 +559,8 @@ export type LevelPlacementArm =
 /** Edit-time preview. Hidden layers are omitted; play ignores this and streams everything. */
 export interface LevelSyncPayload {
 	document: LevelDocument;
+	/** The editor clones the document even for selection and other view-only changes. */
+	documentChange?: 'load' | 'edit' | 'none';
 	hiddenLayers: LevelLayerId[];
 	/** Sector keys (`x:z`) whose solids are left out of the preview. */
 	hiddenSectors?: string[];
@@ -695,6 +710,8 @@ export type GameToEditorMessages = {
 	'game:variable': GameVariablePayload;
 	'game:notice': GameNoticePayload;
 	'stage:snapshot': StageSnapshotPayload;
+	/** Update derived metadata without replacing the stage or resetting its undo stack. */
+	'stage:metadata': { stageId: string; metadata: StageMetadata };
 	/** The document supplied by game code for this stage, independent of editor previews. */
 	'level:source': { stageId: string; document: LevelDocument | null };
 	'entity:upsert': EntitySummaryPayload[];
