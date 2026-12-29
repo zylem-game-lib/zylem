@@ -16,6 +16,7 @@ exports[`create a basic game > default configuration 1`] = `
   },
   "experimental": {
     "getRuntime": [Function],
+    "onStageFrameReady": [Function],
   },
   "globalChangeCallbacks": [],
   "globalChangesCallbacks": [],
@@ -72,6 +73,7 @@ exports[`create a basic game > default configuration 1`] = `
   "pendingLoadingCallbacks": [],
   "refErrorMessage": "lost reference to game",
   "setupCallbacks": [],
+  "stageLoadedCallbacks": Set {},
   "updateCallbacks": [],
   "wrappedGame": null,
 }

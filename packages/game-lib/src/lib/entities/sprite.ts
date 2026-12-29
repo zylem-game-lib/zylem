@@ -22,6 +22,7 @@ import { standardShader } from '../graphics/shaders/standard.shader';
 import { DEFAULT_TEXTURE_ANISOTROPY } from '../core/loaders/texture-loader';
 import { Vec3Input, VEC3_ONE, toThreeVector3 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
+import { loadSpriteTexture } from './sprite-texture';
 
 export type SpriteImage = { name: string; file: string };
 export type SpriteAnimation = {
@@ -148,7 +149,7 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
     const textureLoader = new TextureLoader();
     const size = toThreeVector3(this.options.size, VEC3_ONE);
     images.forEach((image, index) => {
-      const spriteMap = textureLoader.load(image.file);
+      const spriteMap = loadSpriteTexture(textureLoader, image.file);
       // Sprite art is color data; tag sRGB so it isn't rendered too bright.
       spriteMap.colorSpace = SRGBColorSpace;
       spriteMap.anisotropy = DEFAULT_TEXTURE_ANISOTROPY;
@@ -169,7 +170,7 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
 
   protected createSpriteFromSheet(sheet: SpriteSheet) {
     const size = toThreeVector3(this.options.size, VEC3_ONE);
-    const texture = new TextureLoader().load(sheet.file);
+    const texture = loadSpriteTexture(new TextureLoader(), sheet.file);
     texture.colorSpace = SRGBColorSpace;
     texture.wrapS = ClampToEdgeWrapping;
     texture.wrapT = ClampToEdgeWrapping;

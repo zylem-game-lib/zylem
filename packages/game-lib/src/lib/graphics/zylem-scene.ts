@@ -27,6 +27,7 @@ import { debugState } from '../debug/debug-state';
 import { SetupFunction } from '../core/base-node-life-cycle';
 import { getGlobals } from '../game/game-state';
 import { assetManager } from '../core/asset-manager';
+import { visualLoads } from './visual-readiness';
 import { ZylemShader, isTSLShader } from './material';
 
 interface SceneState {
@@ -75,9 +76,10 @@ export class ZylemScene implements Entity<ZylemScene> {
 		} else if (!state.background && state.backgroundImage) {
 			// Load background image asynchronously via asset manager. Tag it sRGB
 			// so it is decoded correctly (otherwise it renders too bright).
-			assetManager.loadTexture(state.backgroundImage, { colorSpace: SRGBColorSpace }).then(texture => {
+			const image = assetManager.loadTexture(state.backgroundImage, { colorSpace: SRGBColorSpace }).then(texture => {
 				if (!this.destroyed) scene.background = texture;
 			});
+			visualLoads.track(scene, image);
 		}
 
 		this.scene = scene;

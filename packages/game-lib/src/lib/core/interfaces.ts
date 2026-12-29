@@ -14,6 +14,16 @@ export type LoadingEvent = {
 	current?: number;
 };
 
+/** A stage that has successfully become the current stage of a game. @public */
+export interface StageLoadedEvent {
+	/** The same stage returned by `game.getCurrentStage()`. */
+	readonly stage: Stage;
+	/** Identity of this load. Reloading the same stage creates a new ID. */
+	readonly stageId: string;
+	/** Zero-based registration order, or -1 for a dynamically loaded stage outside the list. */
+	readonly stageIndex: number;
+}
+
 /**
  * Options for stage navigation (`nextStage` / `previousStage` / `reset`).
  */
@@ -32,6 +42,7 @@ export interface IGame<TGlobals extends Record<string, unknown> = any> {
     pause: () => Promise<void>;
     resume: () => Promise<void>;
     onLoading: (callback: (event: LoadingEvent) => void) => void;
+    onStageLoaded: (callback: (event: StageLoadedEvent) => void) => () => void;
     loadStageFromId: (stageId: string) => Promise<void>;
 
     ////////////////////////////////////////////////////

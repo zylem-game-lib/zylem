@@ -22,6 +22,7 @@ import { DebugDelegate } from './delegates/debug';
 import { Vec2Input, toThreeVector2 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
 import type { ZylemFont } from '../fonts/font';
+import { visualLoads } from '../graphics/visual-readiness';
 import {
   animatedScreenBox,
   anchorFractions,
@@ -353,19 +354,23 @@ export class ZylemText extends GameEntity<ZylemTextOptions> {
   /** Switch faces, or omit the font to restore the CSS family stack. */
   updateFont(font?: ZylemFont) {
     this.options.font = font;
+    visualLoads.clear(this);
     const canvas = this._canvas;
     if (!canvas) return;
     this.redrawText(this.options.text ?? '');
     if (!font || font.loaded) return;
 
+    const done = visualLoads.begin(this);
     void font.load().then(
       () => {
         // A reload, font switch or unload can retire this request.
         if (this._canvas === canvas && this.options.font === font) {
           this.redrawText(this.options.text ?? '');
+          done(true);
         }
       },
       error => {
+        done(false);
         if (this._canvas === canvas && this.options.font === font) {
           console.warn(`Could not load font "${font.family}". Using fontFamily.`, error);
         }

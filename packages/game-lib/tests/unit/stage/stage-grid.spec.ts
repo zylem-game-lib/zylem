@@ -2,10 +2,11 @@ import {
 	boxBrush,
 	createTerrainPlane,
 	getZylemBridge,
+	type LevelSyncPayload,
 	type SceneOperationPayload,
 	type StageMetadata,
 } from '@zylem/bridge';
-import { Box3, Scene, Vector2 } from 'three';
+import { Box3, Scene, Vector2, Vector3 } from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GameBridge } from '../../../src/lib/bridge/game-bridge';
 import { CameraManager } from '../../../src/lib/camera/camera-manager';
@@ -112,6 +113,51 @@ describe('Show grid', () => {
 		expect(box.min.toArray()).toEqual([-90, 0, -45]);
 		expect(box.max.toArray()).toEqual([108, 0, 37]);
 		expect(stage.state.metadata.entityBounds).toBeNull();
+	});
+
+	it('switches the construction plane independently of the gameplay camera and tilemap', () => {
+		setGridVisible(true);
+		const stage = stageWithCamera();
+		stage.nodeSetup({ me: stage, globals: {} } as any);
+		const grid = stage.scene!.scene.getObjectByName('__zylem_construction_grid__')!;
+		const size = () => new Box3().setFromObject(grid).getSize(new Vector3());
+		const preview: LevelSyncPayload = {
+			document: {
+				version: 2,
+				solids: [],
+				doodads: [],
+				entities: [],
+				tilemap: {
+					source: 'coast',
+					tileWidth: 16,
+					tileHeight: 16,
+					pixelsPerUnit: 16,
+					renderOrder: 'right-down',
+					collision: [],
+					atlases: [],
+					layers: [],
+				},
+			},
+			hiddenLayers: [],
+			selectedIds: [],
+			activeLayer: 'solid',
+			placement: null,
+		};
+		stage.debugDelegate!.syncLevel({ ...preview, authoringDimension: '3d' });
+		expect(size().y).toBeCloseTo(0);
+		expect(size().z).toBeGreaterThan(0);
+		stage.debugDelegate!.syncLevel({ ...preview, authoringDimension: '2d', documentChange: 'none' });
+		expect(size().z).toBeCloseTo(0);
+		expect(size().y).toBeGreaterThan(0);
+
+		stage.cameraRef = new ZylemCamera(Perspectives.TopDown, new Vector2(800, 400), 10);
+		stage.debugDelegate!.syncLevel({
+			...preview,
+			document: { version: 2, solids: [], doodads: [], entities: [] },
+			authoringDimension: '2d',
+		});
+		expect(size().z).toBeCloseTo(0);
+		expect(size().y).toBeGreaterThan(0);
 	});
 
 	it('covers offset tile layers and level markers while keeping the map edges out of saved positions', () => {

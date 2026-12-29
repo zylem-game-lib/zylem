@@ -12,6 +12,7 @@ import {
 } from "./base-node-life-cycle";
 import { nanoid } from "nanoid";
 import { NodeInterface } from "./node-interface";
+import { setupLoads, trackSetup } from './setup-readiness';
 
 export type BaseNodeOptions<T = any> = BaseNode | Partial<T>;
 export type LifecycleRegistrationMethod =
@@ -42,10 +43,11 @@ export interface LifecycleCallbacks<T> {
 }
 
 /** Run `callbacks` in order. Reads the length each step, so a callback may register another. */
-function runCallbacks<C>(callbacks: Array<(context: C) => void> | null, context: C): void {
+function runCallbacks<C>(callbacks: Array<(context: C) => void> | null, context: C, setupOwner?: object): void {
 	if (callbacks === null) return;
 	for (let i = 0; i < callbacks.length; i++) {
-		callbacks[i]!(context);
+		const result = callbacks[i]!(context);
+		if (setupOwner) trackSetup(setupOwner, result);
 	}
 }
 
@@ -264,16 +266,17 @@ export abstract class BaseNode<Options = any, T = any> implements NodeInterface 
 	public nodeSetup(params: SetupContext<this>): void {
 		this.markedForRemoval = false;
 		this.hasLoaded = false;
-		this._setup(params);
-		runCallbacks(this.lifecycleCallbacks.setup, params);
+		setupLoads.clear(this);
+		trackSetup(this, this._setup(params));
+		runCallbacks(this.lifecycleCallbacks.setup, params, this);
 	}
 
 	/** Runs at most once per setup; the stage calls it when the node is ready to use. */
 	public nodeLoaded(params: LoadedContext<this>): void {
 		if (this.hasLoaded) return;
 		this.hasLoaded = true;
-		this._loaded(params);
-		runCallbacks(this.lifecycleCallbacks.loaded, params);
+		trackSetup(this, this._loaded(params));
+		runCallbacks(this.lifecycleCallbacks.loaded, params, this);
 	}
 
 	public nodeUpdate(params: UpdateContext<this>): void {

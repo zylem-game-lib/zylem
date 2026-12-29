@@ -14,6 +14,8 @@ import type { Vec3 } from '../core/vector';
 
 /** Context handed to a factory when the user clicks to place. */
 export interface EntityPlacementContext {
+	/** Authored placement ID when spawning an actor from a level document. */
+	levelPlacementId?: string;
 	/** Snapped world position the entity should be created at. */
 	position: Vec3;
 	/** Surface normal when placed onto geometry. */

@@ -10,6 +10,7 @@ import { MeshBasicNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
 import { shortHash, sortedStringify } from '../core/utility/strings';
 import { standardShader } from './shaders/standard.shader';
 import { assetManager } from '../core/asset-manager';
+import { visualLoads } from './visual-readiness';
 import { Vec2Input, VEC2_ONE, toThreeVector2 } from '../core/vector';
 import { EntityEnvironmentMaterial, type EntityEnvironment } from './entity-environment';
 import {
@@ -290,7 +291,7 @@ export class MaterialBuilder {
     // Load texture in background and apply when ready. Color/albedo maps are
     // tagged sRGB so the renderer applies the sRGB->linear decode; without it
     // textures render washed out / too bright under the WebGPU node pipeline.
-    assetManager
+    const colorMap = assetManager
       .loadTexture(texturePath as string, {
         clone: true,
         repeat: toThreeVector2(repeat, VEC2_ONE),
@@ -302,6 +303,7 @@ export class MaterialBuilder {
         material.map = texture;
         material.needsUpdate = true;
       });
+    visualLoads.track(material, colorMap);
   }
 
   /**
@@ -311,7 +313,7 @@ export class MaterialBuilder {
     const material = this.materials[this.materials.length - 1];
     if (!material) return;
 
-    assetManager
+    const normalMap = assetManager
       .loadTexture(normalMapPath, {
         clone: true,
         repeat: toThreeVector2(repeat, VEC2_ONE),
@@ -325,6 +327,7 @@ export class MaterialBuilder {
           material.needsUpdate = true;
         }
       });
+    visualLoads.track(material, normalMap);
   }
 
   setColor(color: Color, _useTSL: boolean = true, opacity?: number) {

@@ -16,6 +16,7 @@ import {
 	isGaussianSplatNode,
 } from '../../core/loaders/gaussian-model';
 import { EntityLoaderDelegate } from '../delegates/loader';
+import { visualLoads } from '../../graphics/visual-readiness';
 import { VEC3_ONE, normalizeVec3 } from '../../core/vector';
 import { AnimationDelegate, AnimationOptions } from '../delegates/animation';
 import { DebugInfoProvider } from '../delegates/debug';
@@ -121,6 +122,7 @@ export class ZylemActor extends GameEntity<ZylemActorOptions> implements EntityL
 		}
 
 		this.disposeRuntimeState(true);
+		visualLoads.clear(this);
 		this._loadStatus = 'loading';
 		this._loadFailed = false;
 		this._animationsPending = false;
@@ -411,8 +413,8 @@ export class ZylemActor extends GameEntity<ZylemActorOptions> implements EntityL
 							if (loadGeneration !== this._loadGeneration) {
 								return;
 							}
-							// The model is in and usable without its clips, so
-							// this settles the load rather than failing it.
+							// The actor can still play, but a saved frame would show the wrong pose.
+							visualLoads.fail(this);
 							this._animationsPending = false;
 							console.error('Failed to load actor animations', error);
 							this.dispatch('entity:animation:loaded', {

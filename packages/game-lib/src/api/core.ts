@@ -8,6 +8,8 @@ export { createGame, Game } from '../lib/game/game';
 /** @public */
 export type { GameLoadingEvent } from '../lib/game/game-loading-delegate';
 /** @public */
+export type { StageLoadedEvent } from '../lib/core/interfaces';
+/** @public */
 export type {
 	CursorSheet,
 	CursorSprite,
@@ -50,7 +52,7 @@ export { streamLevelOnStage } from '../lib/level/stream-level-stage';
 /** @public The level document currently previewed or playing, if level mode is on. */
 export { getActiveLevelDocument } from '../lib/level/level-session';
 /** @public */
-export type { LevelDocument, StageEntityBounds, StageMetadata, TerrainPlane } from '@zylem/bridge';
+export type { LevelDocument, LevelParallaxLayer, StageEntityBounds, StageMetadata, TerrainPlane } from '@zylem/bridge';
 /** @public */
 export type { TerrainSurfaceHit } from '../lib/level/terrain-geometry';
 /** @public Brush helpers for authoring a level document's solids in code. */

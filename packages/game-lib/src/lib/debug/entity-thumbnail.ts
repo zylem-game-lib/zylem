@@ -11,6 +11,7 @@ import {
 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { frameObject, type ObjectBounds } from './frame-object';
+import { pendingSpriteTexture } from '../entities/sprite-texture';
 import { entityPayloadWorker } from '../bridge/entity-payload-worker';
 import {
 	encodeReadbackPixels,
@@ -52,10 +53,13 @@ const MAX_CONCURRENT_RENDERS = 1;
  * are the ones worth keeping, so the oldest are dropped.
  */
 const MAX_QUEUED_RENDERS = 32;
+/** A whole level can arrive at once. Reserve a separate bounded queue for its actors. */
+const MAX_QUEUED_ACTORS = DEFAULT_MAX_ENTRIES;
 
 interface QueuedRender {
 	uuid: string;
 	object: Object3D;
+	ready: boolean;
 	resolve: (result: EntityThumbnailCacheEntry | null) => void;
 }
 
@@ -76,6 +80,7 @@ export class EntityThumbnailCache {
 	private size: number;
 	private maxEntries: number;
 	private queue: QueuedRender[] = [];
+	private actors: QueuedRender[] = [];
 	private activeRenders = 0;
 
 	constructor(size = DEFAULT_SIZE, maxEntries = DEFAULT_MAX_ENTRIES) {
@@ -98,18 +103,19 @@ export class EntityThumbnailCache {
 		this.cache.delete(uuid);
 		this.inFlight.delete(uuid);
 		// Drop any queued render for an entity that no longer exists.
-		this.queue = this.queue.filter((task) => {
-			if (task.uuid !== uuid) return true;
-			task.resolve(null);
-			return false;
-		});
+		for (const queue of [this.queue, this.actors]) {
+			const index = queue.findIndex((task) => task.uuid === uuid);
+			if (index >= 0) queue.splice(index, 1)[0]!.resolve(null);
+		}
 	}
 
 	clear(): void {
 		this.cache.clear();
 		this.inFlight.clear();
 		for (const task of this.queue) task.resolve(null);
+		for (const task of this.actors) task.resolve(null);
 		this.queue = [];
+		this.actors = [];
 	}
 
 	/** Number of thumbnails currently cached. */
@@ -119,7 +125,7 @@ export class EntityThumbnailCache {
 
 	/** Entities waiting for a render slot. */
 	get pendingCount(): number {
-		return this.queue.length;
+		return this.queue.length + this.actors.length;
 	}
 
 	/**
@@ -130,6 +136,7 @@ export class EntityThumbnailCache {
 	async ensure(
 		uuid: string,
 		object: Object3D | null | undefined,
+		options?: { catalog?: boolean },
 	): Promise<EntityThumbnailCacheEntry | null> {
 		const cached = this.cache.get(uuid);
 		if (cached) {
@@ -145,37 +152,47 @@ export class EntityThumbnailCache {
 		}
 
 		const task = new Promise<EntityThumbnailCacheEntry | null>((resolve) => {
-			this.queue.push({ uuid, object, resolve });
-			if (this.queue.length > MAX_QUEUED_RENDERS) {
-				// Newest requests are the most likely to still be on screen, so
-				// shed from the front.
-				const dropped = this.queue.splice(
-					0,
-					this.queue.length - MAX_QUEUED_RENDERS,
-				);
-				for (const stale of dropped) {
-					this.inFlight.delete(stale.uuid);
-					stale.resolve(null);
-				}
+			const queue = options?.catalog ? this.actors : this.queue;
+			const limit = options?.catalog ? MAX_QUEUED_ACTORS : MAX_QUEUED_RENDERS;
+			const image = pendingSpriteTexture(object);
+			const entry = { uuid, object, resolve, ready: !image };
+			queue.push(entry);
+			if (image) {
+				void image.then((loaded) => {
+					if (this.inFlight.get(uuid) !== task) return;
+					if (!loaded) return this.invalidate(uuid);
+					entry.ready = true;
+					this.drainQueue();
+				});
 			}
-			this.drainQueue();
+			if (queue.length > limit) {
+				const stale = queue.shift()!;
+				this.inFlight.delete(stale.uuid);
+				stale.resolve(null);
+			}
 		});
 
 		this.inFlight.set(uuid, task);
+		this.drainQueue();
 		return task;
 	}
 
 	/** Start queued renders until the concurrency budget is spent. */
 	private drainQueue(): void {
-		while (
-			this.activeRenders < MAX_CONCURRENT_RENDERS
-			&& this.queue.length > 0
-		) {
-			const task = this.queue.shift();
+		while (this.activeRenders < MAX_CONCURRENT_RENDERS) {
+			// Loading an image never occupies the single GPU render slot.
+			const task = this.takeReady(this.actors) ?? this.takeReady(this.queue);
 			if (!task) return;
+			const request = this.inFlight.get(task.uuid);
 			this.activeRenders += 1;
 			void this.render(task.uuid, task.object)
 				.then((result) => {
+					// A removal, reload or late model may supersede an active readback.
+					if (this.inFlight.get(task.uuid) !== request) {
+						if (result?.dataUrl.startsWith('blob:')) URL.revokeObjectURL(result.dataUrl);
+						task.resolve(null);
+						return;
+					}
 					if (result) {
 						this.cache.set(task.uuid, result);
 						this.evictOverflow();
@@ -192,10 +209,15 @@ export class EntityThumbnailCache {
 				})
 				.finally(() => {
 					this.activeRenders -= 1;
-					this.inFlight.delete(task.uuid);
+					if (this.inFlight.get(task.uuid) === request) this.inFlight.delete(task.uuid);
 					this.drainQueue();
 				});
 		}
+	}
+
+	private takeReady(queue: QueuedRender[]): QueuedRender | undefined {
+		const index = queue.findIndex((task) => task.ready);
+		return index < 0 ? undefined : queue.splice(index, 1)[0];
 	}
 
 	/** Move an entry to the end of the Map so it is evicted last. */

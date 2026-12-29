@@ -17,6 +17,7 @@ import { LoadingEvent, StageOptionItem, StageOptions, ZylemStage, ZylemStageConf
 import { ZylemCamera } from '../camera/zylem-camera';
 import { CameraWrapper } from '../camera/camera';
 import { RendererManager } from '../camera/renderer-manager';
+import { trackSetup } from '../core/setup-readiness';
 import { assetManager } from '../core/asset-manager';
 import { stageState } from './stage-state';
 import { getStageOptions } from './stage-default';
@@ -221,7 +222,7 @@ export class Stage {
 		if (this.setupCallbacks.length > 0) {
 			this.wrappedStage.setup = (params) => {
 				const extended = { ...params, stage: this } as any;
-				this.setupCallbacks.forEach(cb => cb(extended));
+				this.setupCallbacks.forEach(cb => trackSetup(params.me, cb(extended)));
 			};
 		}
 
@@ -291,7 +292,7 @@ export class Stage {
 		if (this.wrappedStage) {
 			this.wrappedStage.setup = (params) => {
 				const extended = { ...params, stage: this } as any;
-				this.setupCallbacks.forEach(cb => cb(extended));
+				this.setupCallbacks.forEach(cb => trackSetup(params.me, cb(extended)));
 			};
 		}
 		return this;

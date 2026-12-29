@@ -4,6 +4,7 @@ import { Sprite, SpriteNodeMaterial, StorageBufferAttribute, type WebGPURenderer
 import type { ZylemCamera } from '../camera/zylem-camera';
 import { DEFAULT_TEXTURE_ANISOTROPY } from '../core/loaders/texture-loader';
 import { toThreeVector3, VEC3_ONE, VEC3_ZERO } from '../core/vector';
+import { loadVisualTexture, visualLoads } from '../graphics/visual-readiness';
 import { GameEntity } from './entity';
 import type { SpriteBatchOptions, SpriteBatchSimulation } from './sprite-batch-types';
 
@@ -69,7 +70,7 @@ function mountSprites(group: Group, renderer: WebGPURenderer | undefined, option
 		const size = toThreeVector3(options.size, VEC3_ONE);
 		material.scaleNode = vec2(size.x, size.y);
 		if (options.image) {
-			material.map = new TextureLoader().load(options.image);
+			material.map = loadVisualTexture(new TextureLoader(), options.image).texture;
 			material.map.colorSpace = SRGBColorSpace;
 			material.map.anisotropy = DEFAULT_TEXTURE_ANISOTROPY;
 		}
@@ -96,11 +97,13 @@ export function createSpriteBatch(options: SpriteBatchOptions): GameEntity<Sprit
 	let batch: ReturnType<typeof mountSprites> | undefined;
 
 	entity.onSetup(({ camera }) => {
+		visualLoads.clear(entity);
 		try {
 			const renderer = (camera as ZylemCamera | undefined)?.getRendererManager?.()?.renderer;
 			validateLayout(entity.options);
 			batch = mountSprites(group, renderer, entity.options);
 		} catch (cause) {
+			visualLoads.fail(entity);
 			if (!entity.options.onError) throw cause;
 			entity.options.onError(cause instanceof Error ? cause : new Error(String(cause)));
 		}

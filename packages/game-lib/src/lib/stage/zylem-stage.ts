@@ -42,6 +42,7 @@ import {
 } from './stage-frame-profiler';
 import { StageCameraDelegate } from './stage-camera-delegate';
 import { StageLoadingDelegate } from './stage-loading-delegate';
+import { cancelStageFrames, stageFrameRendered } from '../game/stage-frame';
 import { StageEntityModelDelegate } from './stage-entity-model-delegate';
 import { BaseEntityInterface } from '../types/entity-types';
 import { ZylemCamera } from '../camera/zylem-camera';
@@ -298,7 +299,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 			// The renderer loop calls `CameraManager.render` (orbit pre-tick +
 			// draw) display-frame-synced so damping works while paused.
 			this.rendererManager.startRenderLoop(() => {
-				this.cameraManagerRef?.render(this.scene!.scene);
+				if (this.cameraManagerRef?.render(this.scene!.scene)) stageFrameRendered(this);
 			});
 		} else {
 			await this.scene.setupCamera(this.scene.scene, zylemCamera);
@@ -535,6 +536,7 @@ export class ZylemStage extends LifeCycleBase<ZylemStage> {
 
 	/** Cleanup owned resources when the stage is destroyed. */
 	protected _destroy(params: DestroyContext<ZylemStage>): void {
+		cancelStageFrames(this);
 		// Drop the cursor preview and its listeners before entities go away, so
 		// a hover callback doesn't run against a stage that's already tearing down.
 		this.pointerDelegate.dispose();

@@ -29,6 +29,7 @@ import {
 	type BuiltinTextureKey,
 	type LevelTexture,
 } from '@zylem/bridge';
+import { loadVisualTexture } from '../graphics/visual-readiness';
 
 /** How a solid is drawn apart from its textures. */
 export interface BrushLook {
@@ -113,7 +114,7 @@ export class LevelTextures {
 		if (!image) return null;
 		// The texture is usable at once and fills in when the image decodes.
 		this.loader ??= new TextureLoader();
-		const texture = tile(this.loader.load(image.dataUrl));
+		const texture = tile(loadVisualTexture(this.loader, image.dataUrl).texture);
 		this.textures.set(textureId, { texture, source: image.dataUrl });
 		return texture;
 	}

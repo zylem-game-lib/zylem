@@ -4,6 +4,7 @@ import { debugState, isPaused, setDebugFlag } from '../debug/debug-state';
 import { entityThumbnailCache } from '../debug/entity-thumbnail';
 
 import { Game } from './game';
+import type { StageLoadedEvent } from '../core/interfaces';
 import { UpdateContext, SetupContext, DestroyContext } from '../core/base-node-life-cycle';
 import { InputManager } from '../input/input-manager';
 import { SpriteCursor } from '../input/sprite-cursor';
@@ -37,6 +38,7 @@ import {
 } from '../bridge/game-bridge';
 import { normalizeVec3, VEC3_ZERO, type Vec3Input } from '../core/vector';
 import type { GameEntity } from '../entities/entity';
+import { actorPlacements } from '../level/actor-identity';
 import { isHudEntity } from '../entities/screen-anchor';
 import {
 	buildCatalogDescriptors,
@@ -71,6 +73,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 
 	// TODO: these should be unecessary given a delegate or inherited from base node
 	customSetup: ((params: SetupContext<ZylemGame<TGlobals>, TGlobals>) => void) | null = null;
+	customStageLoaded: ((event: StageLoadedEvent) => void) | null = null;
 	customUpdate: ((params: UpdateContext<ZylemGame<TGlobals>, TGlobals>) => void) | null = null;
 	customDestroy: ((params: DestroyContext<ZylemGame<TGlobals>, TGlobals>) => void) | null = null;
 
@@ -392,7 +395,19 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 				this.spriteCursor = undefined;
 			}
 		}
+		// Only the outer load knows whether a covered destination succeeded
+		// or had to restore the outgoing stage. Startup runs setup separately.
+		if (this.hasStarted) this.notifyStageLoaded(stage);
 		if (coverCompleted) transition?.onComplete?.();
+	}
+
+	private notifyStageLoaded(stage: Stage): void {
+		if (this.isDisposed || !stage.wrappedStage || this.currentStage() !== stage) return;
+		this.customStageLoaded?.({
+			stage,
+			stageId: this.currentStageId,
+			stageIndex: this.stages.indexOf(stage),
+		});
 	}
 
 	private async loadUnderCover(cover: StageCover, outgoing: Stage, next: Stage, index: number) {
@@ -653,7 +668,8 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			this.customSetup(params);
 		}
 		this.hasStarted = true;
-		this.loop(0);
+		this.notifyStageLoaded(stage!);
+		if (!this.isDisposed) this.loop(0);
 	}
 
 	/**
@@ -858,9 +874,11 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		const quaternion = pose?.quaternion;
 
 		const thumb = entityThumbnailCache.get(child.uuid);
+		const levelPlacement = actorPlacements.get(child);
 
 		return {
 			uuid: child.uuid,
+			...(levelPlacement && { levelPlacement }),
 			name: child.name || 'Unnamed',
 			type: entityTypeName(child),
 			position,
@@ -903,17 +921,18 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 		this.clearEntityThumbnailWiring();
 		if (!stage.wrappedStage) return;
 
+		const children = stage.wrappedStage.entityDelegate.childrenMap;
 		const queueThumbnail = (child: { uuid: string; group?: any; mesh?: any; options?: any }) => {
 			if (child.options?.editorOwned) return;
-			if (!this.gameBridge.wantsThumbnails()) return;
 			// Managed-render entities (instanced packs / bundles) can number in
 			// the thousands and are visually identical; per-entity offscreen
 			// thumbnail renders + PNG encodes would swamp the main thread.
 			if (usesManagedRenderPath(child.options)) return;
 			const object = child.group ?? child.mesh ?? null;
 			if (!object) return;
-			void entityThumbnailCache.ensure(child.uuid, object).then((result) => {
-				if (result && !this.isDisposed) {
+			const catalog = actorPlacements.has(child);
+			void entityThumbnailCache.ensure(child.uuid, object, { catalog }).then((result) => {
+				if (result && !this.isDisposed && children.get(child.uuid) === child && this.currentStage() === stage) {
 					this.gameBridge.queueThumbnails([{
 						uuid: child.uuid,
 						url: result.dataUrl,
@@ -930,7 +949,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 					this.gameBridge.queueEntityUpsert([summary]);
 				}
 			}
-			queueThumbnail(child as any);
+			if (this.gameBridge.wantsThumbnails()) queueThumbnail(child);
 		}, { replayExisting: true });
 		this.thumbnailUnsubscribes.push(unsubAdded);
 
@@ -939,7 +958,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			const child = stage.wrappedStage?.entityDelegate.childrenMap.get(payload.entityId);
 			if (child) {
 				entityThumbnailCache.invalidate(payload.entityId);
-				queueThumbnail(child as any);
+				if (this.gameBridge.wantsThumbnails()) queueThumbnail(child);
 			}
 		};
 		zylemEventBus.on('entity:model:loaded', onModelLoaded);
@@ -960,7 +979,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			zylemEventBus.off('entity:destroyed', onDestroyed);
 		});
 
-		this.wireEditorBackfill(stage);
+		this.wireEditorBackfill(stage, queueThumbnail);
 	}
 
 	/**
@@ -968,7 +987,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 	 * started. Without this, entities added while nothing was listening would
 	 * never appear, since the per-entity publishers were skipped.
 	 */
-	private wireEditorBackfill(stage: Stage): void {
+	private wireEditorBackfill(stage: Stage, queueThumbnail: (child: { uuid: string }) => void): void {
 		const unsubscribe = this.gameBridge.onEditorAttached(() => {
 			if (this.isDisposed || this.currentStage() !== stage) return;
 			// A newly attached editor has seen nothing, so bypass dirty-checking.
@@ -976,20 +995,7 @@ export class ZylemGame<TGlobals extends BaseGlobals> {
 			this.publishGameConfig();
 			this.publishStageSnapshot();
 			for (const child of stage.wrappedStage?.entityDelegate.childrenMap.values() ?? []) {
-				const entity = child as { uuid: string; group?: any; mesh?: any; options?: any };
-				if (entity.options?.editorOwned) continue;
-				if (usesManagedRenderPath(entity.options)) continue;
-				const object = entity.group ?? entity.mesh ?? null;
-				if (!object) continue;
-				void entityThumbnailCache.ensure(entity.uuid, object).then((result) => {
-					if (result && !this.isDisposed) {
-						this.gameBridge.queueThumbnails([{
-							uuid: entity.uuid,
-							url: result.dataUrl,
-							bounds: result.bounds,
-						}]);
-					}
-				});
+				queueThumbnail(child);
 			}
 		});
 		this.thumbnailUnsubscribes.push(unsubscribe);

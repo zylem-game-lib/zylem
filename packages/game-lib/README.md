@@ -81,6 +81,26 @@ ball.onUpdate(({ me, inputs, delta }) => {
 createGame(ball).start();
 ```
 
+## Listening for stage changes
+
+Subscribe before `start()` to receive the initial stage. Each successful navigation or reset sends one `StageLoadedEvent` to that game's listeners. A later subscription receives future loads only. Use `game.getCurrentStage()` to read the current selection immediately.
+
+```ts
+import { createGame, createStage, type StageLoadedEvent } from '@zylem/game-lib/core';
+
+const game = createGame(createStage({ name: 'Title' }), createStage({ name: 'Harbor' }));
+const unsubscribe = game.onStageLoaded(({ stage, stageId, stageIndex }: StageLoadedEvent) => {
+  console.log(stage.name, stageIndex, stageId);
+});
+await game.start();
+await game.nextStage();
+unsubscribe();
+```
+
+`stageIndex` is the zero-based registration index, or `-1` for a stage outside the registered list. `stageId` changes on every load. Use `stage.authoredUuid` to identify a stage across sessions when its source specifies a UUID.
+
+Failed or canceled transitions send no notification. Disposing the game removes all listeners. For loading progress use `game.onLoading()`. For screenshots, wait for a rendered frame with `game.experimental.onStageFrameReady()`.
+
 ## Drawing layers and scrolling backgrounds
 
 Use a canvas layer when the game needs a custom drawing. Its pixel resolution is independent

@@ -19,6 +19,7 @@ import { zylemEventBus } from '../events';
 import { debugState } from '../debug/debug-state';
 import { getGlobals } from '../game/game-state';
 import { BaseNode } from '../core/base-node';
+import { setupLoads, trackSetup } from '../core/setup-readiness';
 import { GameEntity, create } from '../entities/entity';
 import type { CreateEntityFn } from '@zylem/behaviors/core';
 import { ZylemActor } from '../entities/actor';
@@ -155,6 +156,9 @@ export class StageEntityDelegate implements BehaviorHost {
 
 	set isLoaded(value: boolean) {
 		this._isLoaded = value;
+		// A factory queued by another entity during the initial pass can miss
+		// the generator's snapshot. Its result never joined this scene.
+		if (value && this.pendingPromises.length) setupLoads.fail(this);
 	}
 
 	/**
@@ -579,6 +583,7 @@ export class StageEntityDelegate implements BehaviorHost {
 						this.handlePromiseWithSpawnOnResolve(result as Promise<any>);
 					}
 				} catch (error) {
+					setupLoads.fail(this);
 					console.error('Error executing entity factory', error);
 				}
 				continue;
@@ -591,7 +596,7 @@ export class StageEntityDelegate implements BehaviorHost {
 
 	private handleEntityImmediatelyOrQueue(entity: BaseNode): void {
 		if (this._isLoaded) {
-			this.spawnEntity(entity);
+			trackSetup(this, this.spawnEntity(entity));
 		} else {
 			this.children.push(entity);
 		}
@@ -599,10 +604,11 @@ export class StageEntityDelegate implements BehaviorHost {
 
 	private handlePromiseWithSpawnOnResolve(promise: Promise<any>): void {
 		if (this._isLoaded) {
-			promise
-				.then((entity) => this.spawnEntity(entity))
-				.catch((e) => console.error('Failed to build async entity', e));
+			trackSetup(this, promise.then((entity) => this.spawnEntity(entity)));
 		} else {
+			// The generator awaits these in order. Observe rejections now, even
+			// if a previous entity takes several frames to load.
+			setupLoads.track(this, promise);
 			this.pendingPromises.push(promise as Promise<BaseNode>);
 		}
 	}
@@ -655,6 +661,7 @@ export class StageEntityDelegate implements BehaviorHost {
 					await this.spawnEntity(entity);
 				}
 			} catch (e) {
+				setupLoads.fail(this);
 				console.error('Failed to resolve pending stage entity', e);
 			}
 			current++;

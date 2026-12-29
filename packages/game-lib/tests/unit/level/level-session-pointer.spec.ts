@@ -4,11 +4,12 @@ import {
 	PerspectiveCamera,
 	Raycaster,
 	Scene,
+	Sprite,
 	Vector2,
 	Vector3,
 	type Camera,
 } from 'three';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	boxBrush,
 	brushBounds,
@@ -149,7 +150,7 @@ function rig(options: { camera?: Camera; cameraId?: string } = {}) {
 		session.pointerUp(rayAt(point));
 		return handled;
 	};
-	return { scene, camera, session, gestures, selects, notices, rayAt, drag, click };
+	return { scene, camera, host, session, gestures, selects, notices, rayAt, drag, click };
 }
 
 function arm(tool: DebugTools): void {
@@ -180,6 +181,21 @@ afterEach(() => {
 
 describe('terrain pointer tools', () => {
 	const origin = { x: 0, y: 0, z: 0 };
+	it('outlines selected world terrain above a coincident floor without expanding its hit area', () => {
+		const { session, scene, click, selects } = rig();
+		const plane = createTerrainPlane('land', origin, 16);
+		const document = { ...levelDocument(), solids: [], terrain: [plane] };
+		session.sync(payload({ document, authoringDimension: '3d', selectedIds: ['land'] }));
+		const terrain = scene.getObjectByName('terrain:land');
+		expect(terrain?.getObjectByName('terrain-selection')).toMatchObject({
+			material: { depthTest: false },
+		});
+		arm('select');
+		click({ x: 8.1, y: 0, z: 0 });
+		expect(selects.some((selection) => selection.id === 'land')).toBe(false);
+		session.sync(payload({ document, authoringDimension: '3d' }));
+		expect(scene.getObjectByName('terrain-selection')).toBeUndefined();
+	});
 	it('places a plane, previews and cancels a sculpt, and commits a complete drag once', () => {
 		const { session, gestures, rayAt, drag, click } = rig();
 		const plane = createTerrainPlane('land', origin, 8);
@@ -463,7 +479,7 @@ describe('level select arbitration', () => {
 	});
 });
 
-describe('level marker placement', () => {
+describe('mixed 2D and 3D editing', () => {
 	const document: LevelDocument = {
 		version: 2,
 		solids: [],
@@ -481,6 +497,56 @@ describe('level marker placement', () => {
 		},
 	};
 
+	it('keeps the map mounted while switching tools and discards an unfinished collision box', async () => {
+		const camera = perspectiveCamera(new Vector3(4, 6, 10), new Vector3());
+		const { scene, session, gestures, rayAt } = rig({ camera, cameraId: 'editor:free' });
+		const mixed = {
+			...levelDocument(),
+			tilemap: {
+				...document.tilemap!,
+				collision: [{ points: [{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 32 }] }],
+			},
+		};
+		arm('collision-box');
+		session.sync(payload({ document: mixed, authoringDimension: '2d' }));
+		await session.whenReady();
+		const map = scene.getObjectByName('level-tilemap');
+		expect(map).toBeDefined();
+		expect(scene.getObjectByName('tilemap-collision-overlay')).toBeDefined();
+		expect(scene.getObjectByName('level-sector-overlay')).toBeUndefined();
+		const start = rayAt({ x: 1, y: 1, z: 0 });
+		session.pointerDown(start);
+		expect(session.hasGesture).toBe(true);
+
+		session.sync(payload({ document: mixed, authoringDimension: '3d', documentChange: 'none' }));
+		await session.whenReady();
+		expect(scene.getObjectByName('level-tilemap')).toBe(map);
+		expect(scene.getObjectByName('tilemap-collision-overlay')).toBeUndefined();
+		expect(scene.getObjectByName('level-sector-overlay')).toBeDefined();
+		expect(session.hasGesture).toBe(false);
+		session.pointerUp(rayAt({ x: 4, y: 3, z: 0 }));
+		expect(gestures).toEqual([]);
+		expect(session.pointerDown(start)).toBe(false);
+	});
+
+	it('uses the active editor for placement even before adding tiles or when a tilemap is present', () => {
+		const camera = perspectiveCamera(new Vector3(4, 6, 10), new Vector3());
+		const { session, gestures, click } = rig({ camera, cameraId: 'editor:free' });
+		const placement = { kind: 'spawn' as const };
+		arm('add');
+		session.sync(payload({ authoringDimension: '2d', placement }));
+		click({ x: -3, y: 2, z: 0 });
+
+		const mixed = { ...levelDocument(), tilemap: document.tilemap };
+		const trigger = { kind: 'trigger' as const, size: { x: 2, y: 2, z: 2 } };
+		session.sync(payload({ document: mixed, authoringDimension: '3d', placement: trigger }));
+		click({ x: 2, y: 0, z: -4 });
+		expect(gestures).toEqual([
+			{ ...placement, pose: { position: { x: -3, y: 2, z: 0 } } },
+			{ ...trigger, pose: { position: { x: 2, y: 0, z: -4 } } },
+		]);
+	});
+
 	it('snaps a spawn to the translation increment in empty space on the XY plane', () => {
 		const camera = new OrthographicCamera(-8, 8, 6, -6, 0.1, 500);
 		camera.position.z = 12;
@@ -494,6 +560,84 @@ describe('level marker placement', () => {
 		expect(gestures).toEqual([
 			{ kind: 'spawn', pose: { position: { x: -3.5, y: -1.5, z: 0 } } },
 		]);
+	});
+
+	it('places a catalog type on the XY plane with its properties, even without a tilemap', () => {
+		const camera = new OrthographicCamera(-8, 8, 6, -6, 0.1, 500);
+		camera.position.z = 12;
+		camera.updateMatrixWorld();
+		const { host, session, gestures, click } = rig({ camera, cameraId: 'editor:front' });
+		host.physicsHit = vi.fn(() => null);
+		const placement = { kind: 'catalog' as const, typeId: 'hopper', props: { color: 'red' } };
+		session.sync(payload({ authoringDimension: '2d', activeLayer: 'entity', placement }));
+		setSnapSettings({ ...DEFAULT_SNAP_SETTINGS, translate: 0.5 });
+		arm('add');
+		const point = { x: -3.3, y: 1.7, z: 0 };
+		expect(click(point)).toBe(true);
+		expect(gestures.shift()).toEqual({ ...placement, pose: { position: { x: -3.5, y: 1.5, z: 0 } } });
+
+		setSnapSettings({ ...DEFAULT_SNAP_SETTINGS, enabled: false });
+		session.sync(payload({ document, authoringDimension: '2d', placement }));
+		expect(click(point)).toBe(true);
+		const actor = gestures.shift();
+		if (actor?.kind !== 'catalog' || !actor.pose.position) throw new Error('Missing actor');
+		expectPoint(actor.pose.position, point);
+		expect(host.physicsHit).not.toHaveBeenCalled();
+
+		session.sync(payload({ document, authoringDimension: '2d', placement: null }));
+		expect(click(point)).toBe(false);
+		expect(gestures).toEqual([]);
+	});
+
+	it('picks one live sprite without a tilemap, reuses it on selection, and removes it on undo', async () => {
+		const camera = new OrthographicCamera(-8, 8, 6, -6, 0.1, 500);
+		camera.position.z = 12;
+		camera.updateMatrixWorld();
+		const { scene, host, session, selects, click } = rig({ camera, cameraId: 'editor:front' });
+		const position = { x: 3, y: 2, z: 0 };
+		const actor = {
+			id: 'a', name: 'Hopper', typeId: 'catalog', catalog: { typeId: 'hopper' },
+			pose: { position }, props: {},
+		};
+		const zone = { id: 'z', name: 'Zone', typeId: 'zone', pose: {}, props: {} };
+		const level = { ...levelDocument(), entities: [zone, actor] };
+		const sync = payload({ authoringDimension: '2d', document: level, activeLayer: 'entity' });
+		host.spawnCatalog = vi.fn(async () => {
+			const sprite = new Sprite();
+			sprite.position.copy(position);
+			sprite.updateMatrixWorld();
+			scene.add(sprite);
+			return sprite.uuid;
+		});
+		host.entityObject = id => scene.getObjectByProperty('uuid', id) ?? null;
+		host.detach = vi.fn((id: string) => { scene.getObjectByProperty('uuid', id)?.removeFromParent(); });
+		host.spawnZone = vi.fn(async () => 'zone');
+		host.spawnHulls = vi.fn(() => null);
+		const sprites = () => scene.children.filter(child => child instanceof Sprite);
+		arm('select');
+		session.sync(sync);
+		await session.whenReady();
+		expect(sprites()).toHaveLength(1);
+		expect(scene.getObjectByName('level-preview')?.children.some(child => child.userData.levelId === 'a')).toBe(false);
+		expect(click(position)).toBe(true);
+		expect(selects.at(-1)?.id).toBe(actor.id);
+		session.sync({ ...sync, selectedIds: [actor.id], documentChange: 'none' });
+		await session.whenReady();
+		expect(host.spawnCatalog).toHaveBeenCalledTimes(1);
+		expect(host.spawnZone).not.toHaveBeenCalled();
+		expect(host.spawnHulls).not.toHaveBeenCalled();
+
+		session.sync({ ...sync, document: { ...level, entities: [zone] } });
+		await session.whenReady();
+		expect(sprites()).toHaveLength(0);
+		expect(host.detach).toHaveBeenCalledTimes(1);
+		session.sync(sync);
+		await session.whenReady();
+		expect(sprites()).toHaveLength(1);
+		session.play(level, 'editor');
+		await session.whenReady();
+		expect(host.spawnCatalog).toHaveBeenCalledTimes(2);
+		expect(host.spawnZone).toHaveBeenCalledTimes(1);
 	});
 
 	it('places a rectangular trigger at the XY intersection without snapping when disabled', () => {

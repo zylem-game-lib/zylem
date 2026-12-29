@@ -1,6 +1,6 @@
 import { ZylemGame, GameLoadingEvent } from './zylem-game';
 import { DestroyFunction, SetupFunction, UpdateFunction } from '../core/base-node-life-cycle';
-import { IGame, StageNavigationOptions } from '../core/interfaces';
+import type { IGame, StageLoadedEvent, StageNavigationOptions } from '../core/interfaces';
 import { setPaused } from '../debug/debug-state';
 import { BaseGlobals, GameInputConfig } from './game-interfaces';
 import { convertNodes, GameOptions, gameStages, extractGlobalsFromOptions } from '../core/utility/nodes';
@@ -17,6 +17,8 @@ import { initGlobals, clearGlobalSubscriptions, resetGlobals, onGlobalChange as 
 import { EventEmitterDelegate, zylemEventBus, type GameEvents } from '../events';
 import type { Simulation } from '@zylem/behaviors/core';
 import { MaterialBuilder } from '../graphics/material';
+import { onStageFrameReady } from './stage-frame';
+import { trackSetup } from '../core/setup-readiness';
 
 export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	private wrappedGame: ZylemGame<TGlobals> | null = null;
@@ -28,6 +30,7 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	private updateCallbacks: Array<UpdateFunction<ZylemGame<TGlobals>, TGlobals>> = [];
 	private destroyCallbacks: Array<DestroyFunction<ZylemGame<TGlobals>, TGlobals>> = [];
 	private pendingLoadingCallbacks: Array<(event: GameLoadingEvent) => void> = [];
+	private readonly stageLoadedCallbacks = new Set<(event: StageLoadedEvent) => void>();
 
 	// Game-scoped global change subscriptions
 	private globalChangeCallbacks: Array<{ path: string; callback: (value: unknown, stage: Stage | null) => void }> = [];
@@ -161,7 +164,14 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 		}
 		// Pass callback arrays to wrapped game
 		this.wrappedGame.customSetup = (params) => {
-			this.setupCallbacks.forEach(cb => cb(params));
+			this.setupCallbacks.forEach(cb => trackSetup(params.me, cb(params)));
+		};
+		this.wrappedGame.customStageLoaded = (event) => {
+			for (const callback of [...this.stageLoadedCallbacks]) {
+				if (!this.stageLoadedCallbacks.has(callback)) continue;
+				try { callback(event); }
+				catch (error) { console.error('Stage loaded handler failed', error); }
+			}
 		};
 		this.wrappedGame.customUpdate = (params) => {
 			this.updateCallbacks.forEach(cb => cb(params));
@@ -224,6 +234,15 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	 * removed without a major version bump.
 	 */
 	readonly experimental = {
+		/**
+		 * Read the current stage's next fully loaded viewport frame before it is
+		 * presented. Copy the pixels synchronously. Returns a cancellation function.
+		 */
+		onStageFrameReady: (
+			callback: (canvas: HTMLCanvasElement) => void,
+			options?: { signal?: AbortSignal },
+		): (() => void) => onStageFrameReady(this.wrappedGame, callback, options?.signal),
+
 		/**
 		 * The `@zylem/behaviors` {@link Simulation} backing the current stage's
 		 * physics world, or `null` before a stage is loaded. Intended for debug
@@ -376,6 +395,7 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	dispose() {
 		// Clear event delegate subscriptions
 		this.eventDelegate.dispose();
+		this.stageLoadedCallbacks.clear();
 
 		// Clear game-specific subscriptions
 		for (const unsub of this.activeGlobalSubscriptions) {
@@ -413,6 +433,17 @@ export class Game<TGlobals extends BaseGlobals> implements IGame<TGlobals> {
 	 */
 	listen<K extends keyof GameEvents>(event: K, handler: (payload: GameEvents[K]) => void): () => void {
 		return this.eventDelegate.listen(event, handler);
+	}
+
+	/**
+	 * Listen for each successful stage activation, including resets. Subscribe
+	 * before start() to receive the initial stage. Does not replay past loads.
+	 * Use experimental.onStageFrameReady for a fully rendered frame.
+	 * @returns A function that stops this subscription.
+	 */
+	onStageLoaded(callback: (event: StageLoadedEvent) => void): () => void {
+		this.stageLoadedCallbacks.add(callback);
+		return () => { this.stageLoadedCallbacks.delete(callback); };
 	}
 
 	/**

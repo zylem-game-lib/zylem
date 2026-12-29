@@ -3,6 +3,15 @@ import { getZylemBridge, type EntitySummaryPayload } from '@zylem/bridge';
 
 import { NavigationSession } from '../../../src/lib/navigation/navigation-session';
 import { GameBridge } from '../../../src/lib/bridge/game-bridge';
+import { RendererManager } from '../../../src/lib/camera/renderer-manager';
+import { registerEntityType } from '../../../src/lib/entities/entity-registry';
+import { createBox } from '../../../src/lib/entities/primitives/box';
+import { Game } from '../../../src/lib/game/game';
+import { GameCanvas } from '../../../src/lib/game/game-canvas';
+import { ZylemGame } from '../../../src/lib/game/zylem-game';
+import { createLevelActor } from '../../../src/lib/level/catalog-placement';
+import { createStage } from '../../../src/lib/stage/stage';
+import { ZylemStage } from '../../../src/lib/stage/zylem-stage';
 import {
 	debugState,
 	setDebugTool,
@@ -231,6 +240,60 @@ describe('GameBridge command intake', () => {
 			})
 		);
 		unsubscribe();
+	});
+
+	it('identifies same-named catalog actors in snapshots, additions and transform echoes', async () => {
+		const stage = createStage();
+		const game = new ZylemGame({ id: 'actors', container: document.createElement('div') }, new Game([stage]));
+		// Exercise stage registration and bridge delivery without a GPU or physics world.
+		vi.spyOn(RendererManager.prototype, 'initRenderer').mockResolvedValue(undefined);
+		vi.spyOn(RendererManager.prototype, 'getDomElement').mockReturnValue(document.createElement('canvas'));
+		vi.spyOn(GameCanvas.prototype, 'mountRenderer').mockImplementation(() => {});
+		const unregister = registerEntityType({ id: 'crate', label: 'Crate', create: () => createBox({}) });
+		const upserts: EntitySummaryPayload[] = [];
+		const unsubscribe = channel.on('entity:upsert', (batch) => upserts.push(...batch));
+		try {
+			const placement = {
+				id: 'left',
+				name: 'Crate',
+				typeId: 'catalog',
+				catalog: { typeId: 'crate' },
+				props: {},
+				pose: {},
+			};
+			const left = await createLevelActor(placement);
+			const right = await createLevelActor({ ...placement, id: 'right' });
+			const ordinary = createBox({ name: 'Crate' });
+			vi.spyOn(ZylemStage.prototype, 'load').mockImplementation(async function (this: ZylemStage) {
+				this.entityDelegate.addEntityToStage(left);
+				this.entityDelegate.addEntityToStage(ordinary);
+			});
+			await game.loadStage(stage);
+			const snapshot = channel.getState('stage:snapshot')!.entities;
+			expect(snapshot).toMatchObject([
+				{ uuid: left.uuid, levelPlacement: { id: 'left', catalogTypeId: 'crate' } },
+				{ uuid: ordinary.uuid },
+			]);
+			expect(snapshot[1]).not.toHaveProperty('levelPlacement');
+
+			channel.flush();
+			upserts.length = 0;
+			stage.wrappedStage!.entityDelegate.addEntityToStage(right);
+			channel.send('entity:transform', { uuid: left.uuid, position: { x: 2, y: 0, z: 0 } });
+			channel.flush();
+
+			expect(upserts).toMatchObject([
+				{ uuid: right.uuid, levelPlacement: { id: 'right', catalogTypeId: 'crate' } },
+				{ uuid: left.uuid, levelPlacement: { id: 'left', catalogTypeId: 'crate' } },
+			]);
+			expect(placement).not.toHaveProperty('levelPlacement');
+			expect(left.options).not.toHaveProperty('levelPlacement');
+		} finally {
+			unsubscribe();
+			unregister();
+			game.dispose();
+			vi.restoreAllMocks();
+		}
 	});
 
 	it('leaves thumbnails and bounds out of a transform echo', async () => {

@@ -29,6 +29,7 @@ import {
 } from './entity';
 import { UpdateContext, SetupContext } from '../core/base-node-life-cycle';
 import { ZylemCamera } from '../camera/zylem-camera';
+import { visualLoads } from '../graphics/visual-readiness';
 import { getCooldown } from '@zylem/behaviors/cooldown';
 import {
   Vec2Input,
@@ -201,13 +202,16 @@ export class ZylemCooldownIcon extends GameEntity<ZylemCooldownIconOptions> {
 
     // Load icon texture if provided
     if (this.options.icon) {
+      const done = visualLoads.begin(this);
       const img = new Image();
       img.crossOrigin = 'anonymous';
+      img.onerror = () => done(false);
       img.onload = () => {
         this._iconImage = img;
         this.redraw(
           this._lastRenderedProgress >= 0 ? this._lastRenderedProgress : 1,
         );
+        done(true);
       };
       img.src = this.options.icon;
     }

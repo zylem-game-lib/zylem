@@ -6,6 +6,7 @@ import { getEntityType } from '../entities/entity-registry';
 import { getSwatchSource } from '../entities/editor/swatch-registry';
 import { getGlobals } from '../game/game-state';
 import type { BaseNode } from '../core/base-node';
+import { actorPlacements } from './actor-identity';
 
 /** Prepare a fresh instance on every play. Factories and descriptors stay game-side. */
 export async function createLevelActor(entry: EntityPlacement): Promise<BaseNode> {
@@ -20,7 +21,7 @@ export async function createLevelActor(entry: EntityPlacement): Promise<BaseNode
 	});
 	const position = entry.pose.position ?? { x: 0, y: 0, z: 0 };
 	const props = deepMergeValues(type.defaultProps ?? {}, entry.props);
-	const node = await type.create({ position: { ...position }, props });
+	const node = await type.create({ position: { ...position }, props, levelPlacementId: entry.id });
 	if (!node) throw new Error('Factory returned no instance for ' + placement.typeId);
 	try {
 		node.name = entry.name;
@@ -41,6 +42,8 @@ export async function createLevelActor(entry: EntityPlacement): Promise<BaseNode
 				if (spec.enabled === false) handle.disable();
 			}
 		} else if (selected.length) throw new Error('Behaviors require a GameEntity factory');
+		// The stage publishes the first entity summary during attachment.
+		actorPlacements.set(node, { id: entry.id, catalogTypeId: placement.typeId });
 		return node;
 	} catch (error) {
 		const failed: BaseNode = node;

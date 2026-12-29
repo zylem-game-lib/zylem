@@ -25,6 +25,7 @@ import { ZylemCamera } from '../camera/zylem-camera';
 import { DebugDelegate } from './delegates/debug';
 import { Vec2Input, VEC2_ZERO, normalizeVec2, toThreeVector2 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
+import { visualLoads } from '../graphics/visual-readiness';
 import {
   animatedScreenBox,
   anchorFractions,
@@ -162,14 +163,18 @@ export class ZylemRect extends GameEntity<ZylemRectOptions> {
     if (source === this._imageSource) return;
     this._imageSource = source;
     this._image = null;
+    visualLoads.clear(this);
     if (!source) return;
+    const done = visualLoads.begin(this);
     const image = new Image();
     image.crossOrigin = 'anonymous';
+    image.onerror = () => done(false);
     image.onload = () => {
       // `updateRect` may have switched images while this one was loading.
       if (this._imageSource !== source) return;
       this._image = image;
       this.redrawRect();
+      done(true);
     };
     image.src = source;
   }

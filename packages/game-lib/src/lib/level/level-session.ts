@@ -97,6 +97,7 @@ import {
 	type ClickStamp,
 	type PickedElement,
 } from './level-pick';
+import { LevelParallax } from './level-parallax';
 import { buildPlaySectors } from './level-play';
 import { buildSectorOverlay, solidSectorHidden, solidSectorTint } from './level-sectors';
 import { LevelTextures } from './level-textures';
@@ -104,6 +105,7 @@ import { LevelToolPreview } from './level-tool-preview';
 import {
 	terrainAppearance,
 	terrainBrushOutline,
+	terrainSelection,
 	terrainSurfaceBelow,
 	terrainWorldGeometry,
 	type TerrainView,
@@ -328,6 +330,7 @@ export class LevelSession {
 	private hasStageLevel = false;
 	private request?: LevelReadiness;
 	private tiles?: MountedTilemap;
+	private parallax = new LevelParallax(message => this.host.publishNotice(message));
 	private tilemapSession: TilemapSession;
 
 	whenReady(): Promise<void> {
@@ -450,21 +453,28 @@ export class LevelSession {
 		return this.payload?.document ?? null;
 	}
 
-	/** XY grid plane & cell step for a 2D tilemap. */
+	get authoringDimension(): LevelSyncPayload['authoringDimension'] {
+		return this.payload?.authoringDimension;
+	}
+
+	private get usesXYPlane(): boolean {
+		return this.authoringDimension === undefined
+			? !!this.payload?.document.tilemap
+			: this.authoringDimension === '2d';
+	}
+
+	/** XY grid for 2D editing. Before a tilemap exists, use the translation increment. */
 	get tilemapGrid(): { frame: BrushFrame; focus: BrushVec3; step: number } | null {
+		if (!this.usesXYPlane) return null;
+		const frame = frameForPlane({ x: 0, y: 0, z: 1 }, 0);
 		const map = this.payload?.document.tilemap;
-		if (!map) return null;
+		if (!map) return { frame, focus: frame.origin, step: this.gridStep() };
 		const layer = map.layers[0];
 		const step = map.tileWidth / Math.max(map.pixelsPerUnit, 1);
 		const width = ((layer?.width ?? 16) * map.tileWidth) / Math.max(map.pixelsPerUnit, 1);
 		const height = ((layer?.height ?? 12) * map.tileHeight) / Math.max(map.pixelsPerUnit, 1);
 		return {
-			frame: {
-				origin: { x: 0, y: 0, z: 0 },
-				u: { x: 1, y: 0, z: 0 },
-				v: { x: 0, y: 1, z: 0 },
-				normal: { x: 0, y: 0, z: 1 },
-			},
+			frame,
 			focus: { x: width / 2, y: -height / 2, z: 0 },
 			step,
 		};
@@ -489,7 +499,8 @@ export class LevelSession {
 
 	/** Show the document. A draw in progress carries on with the new payload's shape. */
 	sync(payload: LevelSyncPayload): void {
-		if (this.held?.kind === 'terrain') this.cancelHeld();
+		if (this.isEditing && this.authoringDimension !== payload.authoringDimension) this.cancelGesture();
+		else if (this.held?.kind === 'terrain') this.cancelHeld();
 		const previousMode = this.elementMode();
 		// Keep the document identity stable for the grid on selection and tool changes.
 		if (payload.documentChange === 'none' && this.isEditing && this.payload) {
@@ -541,6 +552,7 @@ export class LevelSession {
 		this.hasStageLevel = false;
 		this.clearPlacements();
 		this.clearTiles();
+		this.parallax.clear();
 		this.clearBuiltGeometry();
 		this.clearTools();
 		this.textures.dispose();
@@ -583,7 +595,7 @@ export class LevelSession {
 		}
 
 		const tool = getDebugTool();
-		if (this.payload?.document.tilemap && isTilemapTool(tool)) {
+		if (this.payload && this.usesXYPlane && isTilemapTool(tool)) {
 			return this.tilemapSession.pointerDown(tool, ray, this.payload, input);
 		}
 
@@ -642,7 +654,7 @@ export class LevelSession {
 
 	pointerMove(ray: GizmoRay, input: LevelPointerInput = {}): void {
 		if (!this.isEditing) return;
-		if (this.payload?.document.tilemap && this.tilemapSession.pointerMove(getDebugTool(), ray, this.payload)) {
+		if (this.payload && this.usesXYPlane && this.tilemapSession.pointerMove(getDebugTool(), ray, this.payload)) {
 			return;
 		}
 		const held = this.held;
@@ -705,7 +717,7 @@ export class LevelSession {
 		}
 
 		const tool = getDebugTool();
-		if (this.payload?.document.tilemap && isTilemapTool(tool)) {
+		if (this.payload && this.usesXYPlane && isTilemapTool(tool)) {
 			this.setHover(null);
 			this.guideSlot.clear();
 			this.tilemapSession.pointerHover(tool, ray, this.payload);
@@ -783,7 +795,7 @@ export class LevelSession {
 	}
 
 	pointerUp(ray: GizmoRay): void {
-		if (this.payload?.document.tilemap && this.tilemapSession.pointerUp(ray, this.payload)) {
+		if (this.payload && this.usesXYPlane && this.tilemapSession.pointerUp(ray, this.payload)) {
 			return;
 		}
 		const held = this.held;
@@ -1006,7 +1018,7 @@ export class LevelSession {
 			plane,
 			this.textures,
 			this.isEditing && this.isObjectSelected(plane.id),
-			this.isEditing && this.toolsEnabled && this.payload?.activeLayer === 'entity'
+			this.isEditing && this.toolsEnabled && this.authoringDimension !== '2d' && this.payload?.activeLayer === 'entity'
 		);
 	}
 
@@ -1017,6 +1029,7 @@ export class LevelSession {
 		view.mesh.geometry.dispose();
 		view.mesh.geometry = geometry;
 		view.mesh.material = material;
+		if (view.outline) terrainSelection(plane, view.outline);
 		view.plane = plane;
 	}
 
@@ -1309,11 +1322,16 @@ export class LevelSession {
 		this.clearBuiltGeometry();
 		const payload = this.payload;
 		if (!payload || !this.ensureRoot()) return;
-		this.buildVisuals();
+		const live = this.mode === 'play' || !this.toolsEnabled || this.hasStageLevel || !!payload.document.tilemap;
+		// Show the actual sprites in a new 2D level without starting its zones or physics.
+		const liveActors = live || (this.usesXYPlane && !!this.host.spawnCatalog);
+		const placements = payload.document.entities.filter(entity =>
+			entity.typeId === 'catalog' ? liveActors : live && entity.typeId === 'zone'
+		);
+		this.buildVisuals(liveActors && !!this.host.entityObject);
 		this.root.updateMatrixWorld(true);
 		this.gizmoPivot = this.isEditing ? selectionPivot(payload, this.solids, this.objects) : null;
 		this.refreshTools();
-		const live = this.mode === 'play' || !this.toolsEnabled || this.hasStageLevel || !!payload.document.tilemap;
 		if (live) {
 			this.spawnSectors(payload.document, this.mode === 'play');
 			for (const plane of payload.document.terrain ?? []) {
@@ -1327,8 +1345,9 @@ export class LevelSession {
 			}
 		}
 		await Promise.all([
+			this.parallax.sync(this.root, payload.document),
 			this.mountTiles(payload.document.tilemap),
-			this.spawnPlacements(live ? payload.document.entities : [], generation),
+			this.spawnPlacements(placements, generation),
 		]);
 		if (generation !== this.generation) return;
 		this.updatePlacementVisuals(payload);
@@ -1445,7 +1464,7 @@ export class LevelSession {
 		}
 	}
 
-	private buildVisuals(): void {
+	private buildVisuals(liveActors: boolean): void {
 		const payload = this.payload;
 		if (!payload) return;
 		const editing = this.mode === 'edit';
@@ -1461,7 +1480,12 @@ export class LevelSession {
 				applyLevelPose(mesh, plane.pose);
 				this.root.add(mesh);
 				this.objects.set(plane.id, mesh);
-				this.terrain.set(plane.id, { plane, mesh });
+				const view: TerrainView = { plane, mesh };
+				if (editing && this.toolsEnabled && !this.usesXYPlane && this.isObjectSelected(plane.id)) {
+					view.outline = terrainSelection(plane);
+					mesh.add(view.outline);
+				}
+				this.terrain.set(plane.id, view);
 			}
 		}
 
@@ -1489,7 +1513,7 @@ export class LevelSession {
 		}
 
 		// The sector grid is a guide for the level tools, not part of the level.
-		if (editing && this.toolsEnabled) {
+		if (editing && this.toolsEnabled && this.authoringDimension !== '2d') {
 			const overlay = buildSectorOverlay(payload);
 			if (overlay) this.root.add(overlay);
 		}
@@ -1513,7 +1537,6 @@ export class LevelSession {
 		}
 
 		if (!hidden.has('entity') && (editing || !payload.document.tilemap)) {
-			const liveActors = this.host.entityObject && (this.hasStageLevel || payload.document.tilemap);
 			for (const entity of payload.document.entities) {
 				if (entity.catalog && (!editing || liveActors)) continue;
 				const marker = entity.typeId === 'zone'
@@ -1529,7 +1552,7 @@ export class LevelSession {
 			}
 		}
 
-		if (editing && payload.document.tilemap) {
+		if (editing && this.usesXYPlane) {
 			const overlay = this.tilemapSession.buildCollisionOverlay(
 				payload,
 				getDebugTool(),
@@ -1548,9 +1571,7 @@ export class LevelSession {
 	}
 
 	private async spawnPlacements(entities: EntityPlacement[], generation: number): Promise<void> {
-		const wanted = new Map(entities
-			.filter(entity => entity.typeId === 'catalog' || entity.typeId === 'zone')
-			.map(entity => [entity.id, { entity, key: JSON.stringify(entity) }] as const));
+		const wanted = new Map(entities.map(entity => [entity.id, { entity, key: JSON.stringify(entity) }] as const));
 		for (const [id, placed] of this.placements) {
 			if (wanted.get(id)?.key === placed.key) continue;
 			this.placements.delete(id);
@@ -1591,9 +1612,9 @@ export class LevelSession {
 	}
 
 	private placementPosition(ray: GizmoRay): BrushVec3 | null {
-		// Markers belong on the map plane even where a collider sits in front of it.
+		// 2D placements belong on the XY plane even where a collider sits in front of it.
 		const kind = this.payload?.placement?.kind;
-		if (this.payload?.document.tilemap && (kind === 'spawn' || kind === 'trigger')) {
+		if (this.usesXYPlane && (kind === 'spawn' || kind === 'trigger' || kind === 'catalog')) {
 			const xy = rayToXY(ray);
 			return xy ? snapPoint({ ...xy, z: 0 }, this.snapStep()) : null;
 		}
@@ -1616,21 +1637,7 @@ export class LevelSession {
 		if (!placement) return;
 		const position = this.placementPosition(ray);
 		if (!position) return;
-		const pose = { position };
-		if (placement.kind === 'doodad') {
-			this.host.publishGesture({
-				kind: 'doodad',
-				typeId: placement.typeId,
-				pose,
-				...(placement.props ? { props: placement.props } : {}),
-			});
-			return;
-		}
-		if (placement.kind === 'spawn') {
-			this.host.publishGesture({ kind: 'spawn', pose });
-			return;
-		}
-		this.host.publishGesture({ kind: 'trigger', pose, size: placement.size });
+		this.host.publishGesture({ ...placement, pose: { position } });
 	}
 
 	/** Drop the press in progress, and its preview. */
@@ -1705,7 +1712,7 @@ export class LevelSession {
 		this.objects.clear();
 		this.selectionView = null;
 		for (const child of [...this.root.children]) {
-			if (child === this.tools || child === this.tiles?.visual?.root) continue;
+			if (child === this.tools || child === this.tiles?.visual?.root || child === this.parallax.root) continue;
 			this.root.remove(child);
 			disposeObject(child);
 		}

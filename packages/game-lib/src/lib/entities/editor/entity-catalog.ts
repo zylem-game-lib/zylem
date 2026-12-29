@@ -77,6 +77,7 @@ function shapeRegistration(
 		description,
 		icon: iconMarkup,
 		group: 'Shapes',
+		placeableIn2D: false,
 		tags,
 		defaultProps: { size: { x: 1, y: 1, z: 1 } },
 		create,
@@ -148,6 +149,7 @@ export const BUILT_IN_ENTITY_TYPES: EntityTypeRegistration[] = [
 	{
 		id: 'plane',
 		label: 'Plane',
+		placeableIn2D: false,
 		description: 'Static ground plane with a tiled surface.',
 		icon: ICONS.plane,
 		group: 'Scene',
@@ -159,6 +161,7 @@ export const BUILT_IN_ENTITY_TYPES: EntityTypeRegistration[] = [
 	{
 		id: 'zone',
 		label: 'Zone',
+		placeableIn2D: false,
 		description: 'Invisible sensor volume that reports overlaps.',
 		icon: ICONS.zone,
 		group: 'Scene',
@@ -175,12 +178,14 @@ export const BUILT_IN_ENTITY_TYPES: EntityTypeRegistration[] = [
 		group: 'Scene',
 		tags: ['quad', 'panel', '2d'],
 		defaultProps: { size: { x: 1, y: 1, z: 1 } },
-		create: ({ position, props }) =>
-			createRect({ position, size: sizeOf(props), ...props }),
+		// A level actor sits at the click. Direct stage creation keeps Rect's HUD default.
+		create: ({ position, props, levelPlacementId }) =>
+			createRect({ position, size: sizeOf(props), stickToViewport: levelPlacementId === undefined, ...props }),
 	},
 	{
 		id: 'light',
 		label: 'Point Light',
+		placeableIn2D: false,
 		description: 'Point light placed at the click position.',
 		icon: ICONS.light,
 		group: 'Scene',

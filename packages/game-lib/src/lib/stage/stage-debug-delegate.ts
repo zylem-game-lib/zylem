@@ -491,7 +491,8 @@ export class StageDebugDelegate {
 			this.grid.setIncrement(getSnapSettings().translate);
 			const viewId = this.stage.cameraManagerRef?.activeEditorCameraId() ?? null;
 			const flat = gameplay?._perspective === Perspectives.Fixed2D || gameplay?._perspective === Perspectives.Flat2D;
-			const view = drawViewForCamera(viewId) ?? (flat ? 'front' : 'top');
+			const useFront = flat && this.levelSession.authoringDimension !== '3d';
+			const view = drawViewForCamera(viewId) ?? (useFront ? 'front' : 'top');
 			this.getDebugViewCamera()?.camera.getWorldDirection(_viewDirection);
 			this.grid.setPlane(view === 'top' ? null : viewPlaneFrame(view, _viewDirection));
 		}

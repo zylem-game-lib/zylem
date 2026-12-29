@@ -475,8 +475,8 @@ export class CameraManager implements EditorCameraHost {
 	 * RTT cameras (those with a renderTarget) are rendered first to their
 	 * offscreen textures, then viewport cameras are rendered to the screen.
 	 */
-	render(scene: Scene): void {
-		if (!this._rendererManager || this._activeCameras.length === 0) return;
+	render(scene: Scene): boolean {
+		if (!this._rendererManager || this._activeCameras.length === 0) return false;
 
 		// One tick per render frame so OrbitControls damping/target follow the
 		// display refresh even when `ZylemGame.step()` is paused.
@@ -503,12 +503,14 @@ export class CameraManager implements EditorCameraHost {
 		}
 
 		// Viewport pass renders to the screen canvas
-		if (viewportCameras.length > 0) {
+		const rendered = viewportCameras.length > 0;
+		if (rendered) {
 			this._rendererManager.renderCameras(scene, viewportCameras);
 		}
 
 		rttCameras.length = 0;
 		viewportCameras.length = 0;
+		return rendered;
 	}
 
 	private updateOrbitingCamerasForRender(): void {

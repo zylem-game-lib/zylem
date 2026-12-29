@@ -17,6 +17,7 @@ import {
 	type Material,
 } from 'three';
 import { applyLevelPose } from './level-geometry';
+import { SELECTION_COLOR } from './level-highlight';
 import type { LevelTextures } from './level-textures';
 
 const UP = { x: 0, y: 1, z: 0 };
@@ -55,6 +56,30 @@ export function terrainWorldGeometry(plane: TerrainPlane): BufferGeometry {
 export interface TerrainView {
 	plane: TerrainPlane;
 	mesh: Mesh;
+	outline?: Line;
+}
+
+/** Follow the sculpted perimeter even when the stage has a floor at the same height. */
+export function terrainSelection(plane: TerrainPlane, outline?: Line): Line {
+	const n = plane.cells;
+	const points: Vector3[] = [];
+	const add = (x: number, z: number) => {
+		points.push(new Vector3(x - n / 2, plane.heights[z * (n + 1) + x]!, z - n / 2));
+	};
+	for (let i = 0; i < n; i++) add(i, 0);
+	for (let i = 0; i < n; i++) add(n, i);
+	for (let i = n; i > 0; i--) add(i, n);
+	for (let i = n; i >= 0; i--) add(0, i);
+	const line = outline ?? new Line(
+		new BufferGeometry(),
+		new LineBasicMaterial({ color: SELECTION_COLOR, depthTest: false, depthWrite: false })
+	);
+	line.geometry.setFromPoints(points);
+	line.name = 'terrain-selection';
+	line.renderOrder = 10;
+	line.frustumCulled = false;
+	line.raycast = () => {};
+	return line;
 }
 
 /** Split UV seams at cell edges while retaining shared grid normals and one draw group per material. */

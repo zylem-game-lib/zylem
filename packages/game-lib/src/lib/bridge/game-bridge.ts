@@ -59,6 +59,7 @@ import {
 } from '../debug/debug-state';
 import { activateAttachedCamera, setEditorCamerasAttached } from '../camera/editor-camera-session';
 import { focusEntity } from '../debug/entity-focus';
+import { actorPlacements } from '../level/actor-identity';
 import { streamLevel } from '../level/stream-level';
 import { eulerToQuaternion, quaternionToEuler } from '../core/transform-math';
 import { commitColliderScale } from '../entities/entity-scale';
@@ -215,8 +216,10 @@ export function publishEntityTransform(
 	if (!channel.hasSubscribers('entity:upsert')) return;
 
 	const pose = knownPose ?? readEntityPose(entity);
+	const levelPlacement = actorPlacements.get(target);
 	channel.queue('entity:upsert', [{
 		uuid: target.uuid,
+		...(levelPlacement && { levelPlacement }),
 		name: target.name || 'Unnamed',
 		type: entityTypeName(entity),
 		position: pose.position,
