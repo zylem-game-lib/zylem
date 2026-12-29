@@ -130,6 +130,8 @@ export interface StageConfigPayload {
 /** Per-entity summary rendered in the editor entity list. */
 export interface EntitySummaryPayload {
 	uuid: string;
+	/** Authored placement behind a live catalog actor. The runtime UUID can change on respawn. */
+	levelPlacement?: { id: string; catalogTypeId: string };
 	name: string;
 	type: string;
 	position: BridgeVec3;
@@ -342,6 +344,8 @@ export interface SceneOperationPayload {
 export interface EntityTypeDescriptor {
 	id: string;
 	label: string;
+	/** Set false to omit this type from the 2D level actor palette. */
+	placeableIn2D?: boolean;
 	/** Inline SVG markup for the palette entry and armed Add button. */
 	icon?: string;
 	/** Searched alongside `label`, and used for palette grouping. */
@@ -464,6 +468,27 @@ export interface LevelSectorSettings {
 	size: number;
 }
 
+/** An image behind the playable map. Positions and tile sizes are in world units. */
+export interface LevelParallaxLayer {
+	id: string;
+	name: string;
+	/** Host-resolved image URL or an embedded image data URL. */
+	image: string;
+	/** Top-left origin, with positive Y pointing up. */
+	x: number;
+	y: number;
+	tileWidth: number;
+	tileHeight: number;
+	/** Apparent movement relative to the viewport. Zero follows the screen, one the world. */
+	factorX: number;
+	factorY: number;
+	repeatX: 'none' | 'repeat' | 'mirror';
+	repeatY: 'none' | 'repeat' | 'mirror';
+	/** From zero (transparent) to one (opaque). */
+	opacity: number;
+	visible: boolean;
+}
+
 /** A visual placement. Spawned with no collider. */
 export interface DoodadPlacement {
 	id: string;
@@ -501,6 +526,8 @@ export interface EntityPlacement {
  * `version` is 2 so a v1 catalog buffer is recognisable and left alone.
  */
 export interface LevelDocument {
+	/** 2D image backgrounds, ordered from farthest to nearest. */
+	parallaxLayers?: LevelParallaxLayer[];
 	/** Orthogonal XY tile layers and collision in map pixels. */
 	tilemap?: LevelTilemap;
 	/** Optional, backward-compatible navigation authoring and baked data. */
@@ -553,12 +580,15 @@ export type LevelTransform =
 /** What the Add tool will write into the document on the next click. */
 export type LevelPlacementArm =
 	| { kind: 'doodad'; typeId: string; props?: Record<string, unknown> }
+	| { kind: 'catalog'; typeId: string; props?: Record<string, unknown> }
 	| { kind: 'spawn' }
 	| { kind: 'trigger'; size: BridgeVec3 };
 
 /** Edit-time preview. Hidden layers are omitted; play ignores this and streams everything. */
 export interface LevelSyncPayload {
 	document: LevelDocument;
+	/** Active editor workspace. When omitted, a tilemap implies XY tools and other levels use 3D tools. */
+	authoringDimension?: '2d' | '3d';
 	/** The editor clones the document even for selection and other view-only changes. */
 	documentChange?: 'load' | 'edit' | 'none';
 	hiddenLayers: LevelLayerId[];
@@ -625,6 +655,7 @@ export type LevelGesture =
 	/** Translate, rotate, or scale whole objects of any layer. */
 	| { kind: 'transform'; ids: string[]; transform: LevelTransform }
 	| { kind: 'doodad'; typeId: string; pose: BridgePose; props?: Record<string, unknown> }
+	| { kind: 'catalog'; typeId: string; pose: BridgePose; props?: Record<string, unknown> }
 	| { kind: 'spawn'; pose: BridgePose }
 	| { kind: 'trigger'; pose: BridgePose; size: BridgeVec3 }
 	| { kind: 'delete'; id: string }
