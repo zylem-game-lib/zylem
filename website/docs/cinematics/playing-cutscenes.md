@@ -31,6 +31,7 @@ The host abstracts everything the timeline needs from the game:
 | Hook | Used for |
 | --- | --- |
 | `camera()` | `ZylemCamera` the behavior attaches to |
+| `dialogTarget()` | Container, optional canvas and object resolver for [dialogs](./dialogs.md) |
 | `entityPosition(name)` | Follow cameras and dolly look-at |
 | `dispatch` / `setVariable` | `emit` and `setVariable` events |
 | `playAnimation` | Animation keys on named entities |
@@ -42,7 +43,8 @@ The host abstracts everything the timeline needs from the game:
 
 - `resolveSong(ref)` — map song slugs to `SongDefinition` (required for song playback)
 - `transitionShader(type)` — per-type blend shader; defaults to crossfade
-- `onEvent` — extra listener for `emit` events
+- `onEvent` — listener for `emit` events and dialog button actions
+- `resolveObject(src)` — supply a Three.js object for a dialog before the host checks named stage entities and model URLs
 
 Register global transition shaders once:
 

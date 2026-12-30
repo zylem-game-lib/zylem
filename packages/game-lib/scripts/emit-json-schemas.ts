@@ -16,6 +16,7 @@ import {
 	GameInputConfigSchema,
 	SongDefinitionSchema,
 	CutsceneDefinitionSchema,
+	DialogDefinitionSchema,
 } from '../dist/schema.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +39,7 @@ const schemas: Array<{ file: string; schema: TSchema }> = [
 	{ file: 'input-config.schema.json', schema: GameInputConfigSchema },
 	{ file: 'song.schema.json', schema: SongDefinitionSchema },
 	{ file: 'cutscene.schema.json', schema: CutsceneDefinitionSchema },
+	{ file: 'dialog.schema.json', schema: DialogDefinitionSchema },
 ];
 
 await mkdir(outDir, { recursive: true });

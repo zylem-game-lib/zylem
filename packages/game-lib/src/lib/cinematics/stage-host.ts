@@ -10,6 +10,8 @@ import { songLengthBeats } from '../audio/song-math';
 import type { SongPlayer } from '../audio/song-player';
 
 export interface StageCutsceneHostOptions {
+	/** Optional host-provided art. Falls back to named stage entities and model URLs. */
+	resolveObject?: (src: string) => Object3D | undefined;
 	/**
 	 * Looks a song reference (slug or URL from a `playSong` event / audio
 	 * item) up to a definition the audio module can play. Without it song
@@ -18,7 +20,7 @@ export interface StageCutsceneHostOptions {
 	resolveSong?: (ref: string) => SongDefinition | Promise<SongDefinition | undefined> | undefined;
 	/** Maps a transition type to a blend shader; defaults to a crossfade for every type. */
 	transitionShader?: (type: SceneTransitionType) => ZylemTransitionShader | undefined;
-	/** Called for `emit` events in addition to the stage dispatch. */
+	/** Called for `emit` events and dialog actions in addition to the stage dispatch. */
 	onEvent?: (name: string, payload: Record<string, unknown>) => void;
 }
 
@@ -79,6 +81,21 @@ export function createStageCutsceneHost(
 
 	return {
 		camera: () => stage()?.cameraRef ?? null,
+		dialogTarget: () => {
+			const current = stage();
+			const viewport = current?.rendererManager?.getDomElement() ?? current?.cameraRef?.renderer?.domElement;
+			const container = viewport?.parentElement;
+			if (!current || !container || !viewport) return null;
+			return {
+				container, viewport,
+				resolveObject: (src) => {
+					const object = options.resolveObject?.(src);
+					if (object) return object;
+					const node = current.entityDelegate.getEntityByName(src, false) as { group?: Object3D; mesh?: Object3D } | null;
+					return node?.group ?? node?.mesh;
+				},
+			};
+		},
 		entityPosition: (name) => positionOf(stage()?.getEntityByName(name) as { group?: Object3D } | null),
 		playAnimation: (name, key) => {
 			const entity = stage()?.getEntityByName(name) as { playAnimation?: (opts: { key: string }) => void } | null;

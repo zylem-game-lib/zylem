@@ -17,7 +17,7 @@ A cutscene document describes a single timeline in **seconds**. The TypeBox sour
 | `scenes` | Time ranges with incoming picture transitions |
 | `cameras` | Camera rigs (static, dolly, follow) |
 | `dollies` | Spline paths referenced by dolly cameras |
-| `tracks` | Camera, event, and audio tracks |
+| `tracks` | Camera, dialog, event, and audio tracks |
 
 ## Scenes
 
@@ -36,6 +36,10 @@ Each `CutsceneScene` has `start`, `end`, and `transitionIn` (`type`, `duration`,
 **Dolly paths** are named polylines (`points`, `closed`, `tension` for Catmull–Rom).
 
 **Camera track** items are **shots**: `{ cameraId, start, end, blend }`. `blend.duration` controls how long the camera cross-fades from the previous shot (0 = hard cut).
+
+## Dialog track
+
+A track with `kind: 'dialog'` holds clips shaped like `{ id, start, end, dialog }`. Each [dialog](./dialogs.md) appears at `start` and disappears at `end`. Its transitions run inside that interval. Separate tracks can show panels at the same time, with later tracks in front.
 
 ## Event track
 

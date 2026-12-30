@@ -240,6 +240,7 @@
     "./schema/input-config": "./dist/schema/input-config.schema.json",
     "./schema/song": "./dist/schema/song.schema.json",
     "./schema/cutscene": "./dist/schema/cutscene.schema.json",
+    "./schema/dialog": "./dist/schema/dialog.schema.json",
     "./navigation": {
       "types": "./dist/navigation.d.ts",
       "import": "./dist/navigation.js"

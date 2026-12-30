@@ -5,11 +5,13 @@ import type {
 	CameraTrack,
 	CutsceneCamera,
 	CutsceneDefinition,
-	CutsceneEasing,
 	CutsceneScene,
 	DollyPath,
 	Vec3Def,
 } from './cutscene-definition';
+import { easeValue, type CutsceneEasing } from './easing';
+
+export { easeValue } from './easing';
 
 /**
  * Pure evaluation of a cutscene at a point in time: which scene and shot are
@@ -17,20 +19,6 @@ import type {
  * show. Nothing here touches Three.js cameras or the stage, so the same code
  * drives the runtime player, the editor's scrubbing, and the unit specs.
  */
-
-export function easeValue(easing: CutsceneEasing, t: number): number {
-	const x = Math.min(1, Math.max(0, t));
-	switch (easing) {
-		case 'easeIn':
-			return x * x;
-		case 'easeOut':
-			return 1 - (1 - x) * (1 - x);
-		case 'easeInOut':
-			return x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
-		default:
-			return x;
-	}
-}
 
 export interface EvaluatedPose {
 	position: Vec3Def;

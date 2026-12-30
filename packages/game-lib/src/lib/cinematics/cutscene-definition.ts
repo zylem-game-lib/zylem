@@ -1,10 +1,14 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { DialogTrackSchema } from './dialog-definition';
+import { CutsceneEasingSchema } from './easing';
+
+export { CutsceneEasingSchema, type CutsceneEasing } from './easing';
 
 /**
  * TypeBox schema for a cutscene the cinematics module can play: a timeline in
  * seconds split into scenes, cameras (static, dolly along a spline, or
  * following an entity) placed on camera tracks as shots, camera keyframes,
- * and event/audio tracks that fire gameplay hooks at points in time.
+ * timed dialogs, and event/audio tracks that fire gameplay hooks at points in time.
  *
  * Creator's Director mode authors `.cutscene.json` documents that strip down
  * to this shape (`toRuntimeCutscene` in `@zylem-creator/shared`).
@@ -15,12 +19,6 @@ export const Vec3Schema = Type.Object(
 	{ title: 'Vec3', additionalProperties: false },
 );
 export type Vec3Def = Static<typeof Vec3Schema>;
-
-export const CutsceneEasingSchema = Type.Union(
-	[Type.Literal('linear'), Type.Literal('easeIn'), Type.Literal('easeOut'), Type.Literal('easeInOut')],
-	{ title: 'CutsceneEasing' },
-);
-export type CutsceneEasing = Static<typeof CutsceneEasingSchema>;
 
 export const SceneTransitionTypeSchema = Type.Union(
 	[
@@ -232,7 +230,7 @@ export const AudioTrackSchema = Type.Object(
 	{ kind: Type.Literal('audio'), id: Type.String(), name: Type.String(), items: Type.Array(AudioItemSchema) },
 	{ title: 'AudioTrack', additionalProperties: false },
 );
-export const CutsceneTrackSchema = Type.Union([CameraTrackSchema, EventTrackSchema, AudioTrackSchema], {
+export const CutsceneTrackSchema = Type.Union([CameraTrackSchema, EventTrackSchema, AudioTrackSchema, DialogTrackSchema], {
 	title: 'CutsceneTrack',
 });
 export type CameraTrack = Static<typeof CameraTrackSchema>;

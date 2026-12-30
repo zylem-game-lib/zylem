@@ -4,7 +4,7 @@ description: Cutscene definitions, playback, and editor preview
 sidebar_position: 1
 ---
 
-Cutscenes are timeline-driven sequences: scenes with picture transitions, camera tracks (static, dolly, or follow shots), and optional event and audio tracks that hook into gameplay. Creator’s Director mode authors `.cutscene.json` files; `@zylem/game-lib/cinematics` plays them against a live stage camera and fires stage events, variables, animations, and audio at scheduled times.
+Use Director mode to arrange scenes, cameras, dialog, events, and audio on a timeline. It saves `.cutscene.json` files and exports TypeScript definitions that `@zylem/game-lib/cinematics` plays against a live stage.
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,8 @@ flowchart LR
 | Piece | Role |
 | --- | --- |
 | `CutsceneDefinition` | Serializable timeline (scenes, cameras, dollies, tracks) |
-| `createCutscenePlayer` | Playhead, camera pose evaluation, event/audio firing |
+| `createCutscenePlayer` | Playhead, camera poses, timed dialogs, events, and audio |
+| [`createDialog`](./dialogs.md) | Open an interactive dialog independently of the cutscene clock |
 | `createStageCutsceneHost` | Default host: stage camera, entities by name, songs (Tone), SFX (Howler), transitions |
 | `CutsceneCameraBehavior` | Pipeline behavior that applies evaluated poses each frame |
 | `CutscenePreviewController` | Bridge-driven preview inside `ZylemGame` for Director mode |

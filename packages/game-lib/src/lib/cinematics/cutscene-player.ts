@@ -13,6 +13,8 @@ import type {
 	Vec3Def,
 } from './cutscene-definition';
 import { cutsceneLength, evaluateCutscene, itemsBetween, type EvaluatedPose } from './cutscene-math';
+import { mountDialog, type DialogOptions } from './dialog';
+import type { DialogItem } from './dialog-definition';
 
 export type CutscenePlayerState = 'idle' | 'playing' | 'paused' | 'finished';
 
@@ -23,10 +25,12 @@ export type CutscenePlayerState = 'idle' | 'playing' | 'paused' | 'finished';
 export interface CutsceneHost {
 	/** The camera the cutscene drives; resolved each frame so stage swaps are safe. */
 	camera: () => ZylemCamera | null;
+	/** Dialog clips draw here. Button actions use the same dispatch as emit events. */
+	dialogTarget?: () => Omit<DialogOptions, 'onAction'> | null;
 	/** World position of a named entity, for follow cameras and dolly look-ats. */
 	entityPosition?: (name: string) => Vec3Def | undefined;
 	playAnimation?: (entity: string, key: string) => void;
-	/** Stage event dispatch (`emit` events). */
+	/** Stage event dispatch for `emit` events and dialog button actions. */
 	dispatch?: (name: string, payload: Record<string, unknown>) => void;
 	setVariable?: (name: string, value: unknown) => void;
 	playSong?: (ref: string, options: { loop: boolean; volume: number }) => void;
@@ -178,8 +182,49 @@ export function createCutscenePlayer(initial: CutsceneDefinition, options: Cutsc
 
 	const lookup = (name: string) => host.entityPosition?.(name);
 
+	const dialogs = new Map<DialogItem, ReturnType<typeof mountDialog>>();
+	const clearDialogs = () => {
+		for (const view of dialogs.values()) view.dispose();
+		dialogs.clear();
+	};
+
+	const refreshDialogs = () => {
+		if (!host.dialogTarget) return;
+		const end = length();
+		if (time >= end) {
+			clearDialogs();
+			return;
+		}
+		for (const [item, view] of dialogs) {
+			if (time < item.start || time >= item.end) {
+				view.dispose();
+				dialogs.delete(item);
+			}
+		}
+		let order = 0;
+		for (const track of definition.tracks) {
+			if (track.kind !== 'dialog') continue;
+			for (const item of track.items) {
+				order++;
+				if (time < item.start || time >= item.end) continue;
+				let view = dialogs.get(item);
+				if (!view) {
+					const target = host.dialogTarget();
+					if (!target) continue;
+					view = mountDialog(item.dialog, {
+						...target,
+						onAction: (action, elementId) => host.dispatch?.(action, { dialogId: item.id, elementId }),
+					}, order);
+					dialogs.set(item, view);
+				}
+				view.sample(time - item.start, Math.min(item.end, end) - time);
+			}
+		}
+	};
+
 	const refreshPicture = (refreshOptions: { snap?: boolean } = {}) => {
 		attach();
+		refreshDialogs();
 		const frameState = evaluateCutscene(definition, time, lookup);
 		pose = frameState.pose;
 		const damping = frameState.camera?.kind === 'follow' ? Math.min(0.98, frameState.camera.damping) : 0;
@@ -274,6 +319,7 @@ export function createCutscenePlayer(initial: CutsceneDefinition, options: Cutsc
 	};
 
 	const finish = () => {
+		clearDialogs();
 		setState('finished');
 		stopTicking();
 		emit('complete');
@@ -338,6 +384,7 @@ export function createCutscenePlayer(initial: CutsceneDefinition, options: Cutsc
 		},
 		stop() {
 			stopTicking();
+			clearDialogs();
 			time = 0;
 			currentSceneId = undefined;
 			currentShotId = undefined;
@@ -369,6 +416,8 @@ export function createCutscenePlayer(initial: CutsceneDefinition, options: Cutsc
 			advance(time, time + scaled, { fireEvents: true, transitions: true });
 		},
 		setDefinition(next) {
+			if (disposed) return;
+			clearDialogs();
 			definition = next;
 			if (state === 'idle') return;
 			refreshPicture({ snap: state !== 'playing' });
@@ -381,6 +430,7 @@ export function createCutscenePlayer(initial: CutsceneDefinition, options: Cutsc
 			if (disposed) return;
 			disposed = true;
 			stopTicking();
+			clearDialogs();
 			detach();
 			for (const set of Object.values(listeners)) set.clear();
 		},

@@ -53,3 +53,4 @@ export type {
 
 export { SongDefinitionSchema, type SongDefinition } from '../lib/audio/song-definition';
 export { CutsceneDefinitionSchema, type CutsceneDefinition } from '../lib/cinematics/cutscene-definition';
+export { DialogDefinitionSchema, type DialogDefinition } from '../lib/cinematics/dialog-definition';
