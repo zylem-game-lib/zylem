@@ -31,6 +31,7 @@ export type {
 export { crossfadeTransitionShader } from '../lib/graphics/stage-transition';
 export { isTSLShader, isGLSLShader, createNodeMaterialFromTSL } from '../lib/graphics/material';
 export type { EntityGlowOptions } from '../lib/graphics/glow';
+export { createPaletteSwap, type SpriteColorShader } from '../lib/graphics/sprite-color';
 export { applyEntityGlow, createEntityGlowMaterial } from '../lib/graphics/glow';
 
 // TSL utilities for shader authoring (WebGPU)

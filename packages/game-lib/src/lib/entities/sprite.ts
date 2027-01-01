@@ -1,6 +1,7 @@
 import type { SimulationColliderDefinition } from '@zylem/behaviors/core';
-import { Color, Euler, Group, Quaternion, Vector3 } from 'three';
-import { TextureLoader, SpriteMaterial, Sprite as ThreeSprite, SRGBColorSpace } from 'three';
+import { Euler, Group, Quaternion, Vector3 } from 'three';
+import { SpriteNodeMaterial } from 'three/webgpu';
+import { TextureLoader, Sprite as ThreeSprite, SRGBColorSpace } from 'three';
 import {
   ClampToEdgeWrapping,
   LinearFilter,
@@ -18,13 +19,18 @@ import {
   UpdateContext,
 } from '../core/base-node-life-cycle';
 import { DebugDelegate } from './delegates/debug';
-import { standardShader } from '../graphics/shaders/standard.shader';
+import { spriteColorNode, type SpriteColorShader } from '../graphics/sprite-color';
 import { DEFAULT_TEXTURE_ANISOTROPY } from '../core/loaders/texture-loader';
 import { Vec3Input, VEC3_ONE, toThreeVector3 } from '../core/vector';
 import { deepMergeValues } from '../core/clone-utils';
 import { loadSpriteTexture } from './sprite-texture';
 
-export type SpriteImage = { name: string; file: string };
+export type SpriteImage = {
+  name: string;
+  file: string;
+  /** Use nearest for exact pixel art palettes. Defaults to linear sampling with mipmaps. */
+  filter?: 'nearest' | 'linear';
+};
 export type SpriteAnimation = {
   name: string;
   frames: string[];
@@ -51,6 +57,8 @@ type ZylemSpriteOptions = GameEntityOptions & {
   images?: SpriteImage[];
   sheet?: SpriteSheet;
   animations?: SpriteAnimation[];
+  /** A TSL transform applied to every frame, with the original alpha. */
+  colorShader?: SpriteColorShader | null;
   size?: Vec3Input;
   collisionSize?: Vec3Input;
   /** Draw higher values later within the same render group. Default 0. */
@@ -152,11 +160,13 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
       const spriteMap = loadSpriteTexture(textureLoader, image.file);
       // Sprite art is color data; tag sRGB so it isn't rendered too bright.
       spriteMap.colorSpace = SRGBColorSpace;
-      spriteMap.anisotropy = DEFAULT_TEXTURE_ANISOTROPY;
-      const material = new SpriteMaterial({
-        map: spriteMap,
-        transparent: true,
-      });
+      if (image.filter === 'nearest') {
+        spriteMap.magFilter = spriteMap.minFilter = NearestFilter;
+        spriteMap.generateMipmaps = false;
+      } else {
+        spriteMap.anisotropy = DEFAULT_TEXTURE_ANISOTROPY;
+      }
+      const material = this.createSpriteMaterial(spriteMap);
       const _sprite = new ThreeSprite(material);
       _sprite.position.normalize();
       _sprite.scale.set(size.x, size.y, size.z);
@@ -182,7 +192,7 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
     texture.generateMipmaps = false;
     texture.repeat.set(1 / sheet.columns, 1 / sheet.rows);
 
-    const material = new SpriteMaterial({ map: texture, transparent: true });
+    const material = this.createSpriteMaterial(texture);
     const _sprite = new ThreeSprite(material);
     _sprite.position.normalize();
     _sprite.scale.set(size.x, size.y, size.z);
@@ -198,6 +208,23 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
 
     const firstFrame = sheet.frames.find((name): name is string => !!name);
     if (firstFrame) this.setSprite(firstFrame);
+  }
+
+  private createSpriteMaterial(map: Texture) {
+    return new SpriteNodeMaterial({ map, colorNode: spriteColorNode(this.options.colorShader) });
+  }
+
+  /** Recolor all frames in place. Pass null to restore the original colors. */
+  setColorShader(shader: SpriteColorShader | null): this {
+    if (this.options.colorShader === shader) return this;
+    this.options.colorShader = shader;
+    for (const { material } of this.sprites) {
+      if (material instanceof SpriteNodeMaterial) {
+        material.colorNode = spriteColorNode(shader);
+        material.needsUpdate = true;
+      }
+    }
+    return this;
   }
 
   protected createAnimations(animations: SpriteAnimation[]) {
@@ -377,13 +404,15 @@ export class ZylemSprite extends GameEntity<ZylemSpriteOptions> {
     this.syncSpriteMaterials();
   }
 
-  spriteDestroy(params: DestroyContext<ZylemSpriteOptions>): void {
-    this.sprites.forEach(_sprite => {
-      _sprite.removeFromParent();
-    });
-    this.group?.remove(...this.sprites);
+  spriteDestroy(_params: DestroyContext<ZylemSpriteOptions>): void {
+    for (const sprite of this.sprites) {
+      sprite.removeFromParent();
+      // The loader creates a separate texture per face, including for clones.
+      sprite.material.map?.dispose();
+      sprite.material.dispose();
+    }
+    this.sprites = [];
     this.group?.removeFromParent();
-    this.sheetTexture?.dispose();
     this.sheetTexture = null;
   }
 

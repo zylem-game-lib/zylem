@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Sprite color GPU test</title>
+<!-- After build:lib, run pnpm exec vite --config tests/vite.gpu.ts in packages/game-lib.
+     Open /tests/sprite-color-gpu.html and add ?webgl to exercise the fallback renderer. -->
+<pre id="result">Checking rendered sprite colors…</pre>
+<script type="module">
+import { DefaultLoadingManager, OrthographicCamera, Scene, WebGPURenderer } from 'three/webgpu';
+import { createSprite } from '../dist/entity.js';
+import { createPaletteSwap } from '../dist/graphics.js';
+
+const result = document.querySelector('#result');
+const forceWebGL = new URLSearchParams(location.search).has('webgl');
+const renderer = new WebGPURenderer({ alpha: true, antialias: false, forceWebGL });
+const scene = new Scene();
+const camera = new OrthographicCamera(-6, 6, 0.5, -0.5, 0.1, 5);
+camera.position.z = 1;
+const surface = document.createElement('canvas');
+surface.width = 8;
+surface.height = 1;
+const ctx = surface.getContext('2d', { willReadFrequently: true });
+const colors = ['#101112', '#101113', '#ff0000', '#00000000', '#ffffff80', '#ffaa33', '#101112', '#00000000'];
+colors.forEach((color, x) => {
+	ctx.fillStyle = color;
+	ctx.fillRect(x, 0, 1, 1);
+});
+const file = surface.toDataURL();
+const sheet = { file, columns: 2, rows: 1, frames: ['idle', 'walk'] };
+const red = createPaletteSwap({ '#101112': '#ff0000', '#ff0000': '#00ff00' });
+const loaded = new Promise((resolve, reject) => {
+	DefaultLoadingManager.onLoad = resolve;
+	DefaultLoadingManager.onError = () => reject(new Error('Texture did not load'));
+});
+const first = createSprite({ sheet, size: [4, 1, 1], colorShader: red }).create();
+const second = first.clone({ colorShader: createPaletteSwap({ '#101112': '#0000ff' }) }).create();
+const image = createSprite({
+	images: [{ name: 'full', file, filter: 'nearest' }], size: [4, 1, 1],
+	colorShader: rgb => rgb.bgr,
+}).create();
+const sprites = [first, second, image];
+
+function draw() {
+	renderer.render(scene, camera);
+	ctx.clearRect(0, 0, surface.width, surface.height);
+	ctx.drawImage(renderer.domElement, 0, 0);
+}
+function check(x, expected) {
+	// Read pixel centers in the same sRGB space an artist uses in the image editor.
+	const actual = ctx.getImageData(x * 16 + 4, 8, 1, 1).data;
+	if (expected.some((value, i) => Math.abs(value - actual[i]) > 1)) {
+		throw new Error('At ' + x + ' expected ' + expected + ', got ' + actual);
+	}
+}
+
+try {
+	await renderer.init();
+	surface.width = 192;
+	surface.height = 16;
+	renderer.setSize(surface.width, surface.height);
+	renderer.setClearColor(0, 0);
+	document.body.append(renderer.domElement);
+	for (const [i, sprite] of sprites.entries()) {
+		sprite.group.position.x = 4 * (i - 1);
+		scene.add(sprite.group);
+	}
+	await loaded;
+	draw();
+	check(0, [255, 0, 0, 255]);
+	check(1, [16, 17, 19, 255]);
+	check(2, [0, 255, 0, 255]);
+	check(3, [0, 0, 0, 0]);
+	check(4, [0, 0, 255, 255]);
+	check(9, [0, 0, 255, 255]);
+	check(10, [255, 255, 255, 128]);
+
+	first.setSprite('walk');
+	first.setFlipX(true);
+	second.setColorShader(null);
+	image.setColorShader(red);
+	draw();
+	check(0, [0, 0, 0, 0]);
+	check(1, [255, 0, 0, 255]);
+	check(3, [255, 255, 255, 128]);
+	check(4, [16, 17, 18, 255]);
+	check(8, [255, 0, 0, 255]);
+	result.textContent = 'PASS · ' + (renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL');
+} catch (error) {
+	result.textContent = 'FAIL ' + error;
+	throw error;
+} finally {
+	renderer.dispose();
+}
+</script>

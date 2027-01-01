@@ -53,6 +53,7 @@ export type {
 // graphics-only surface explicitly to avoid duplicate `export *` conflicts.
 export {
 	standardShader,
+	createPaletteSwap,
 	graphicsToDataURL,
 	loadImage,
 	drawSpriteFrame,
@@ -101,6 +102,7 @@ export {
 } from './graphics';
 export type {
 	ZylemShaderObject,
+	SpriteColorShader,
 	ImageRegion,
 	ImageRepeat,
 	GraphicsItem,

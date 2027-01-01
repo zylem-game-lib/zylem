@@ -41,12 +41,61 @@ Sprite options extend [GameEntityOptions](/docs/api/entity/type-aliases/GameEnti
 | `images` | Named texture files ([SpriteImage](/docs/api/entity/type-aliases/SpriteImage)) |
 | `sheet` | One texture divided into a grid ([SpriteSheet](/docs/api/entity/type-aliases/SpriteSheet)) |
 | `animations` | Named frame sequences ([SpriteAnimation](/docs/api/entity/type-aliases/SpriteAnimation)) |
+| `colorShader` | Transform the sampled RGB of every frame while preserving alpha |
 | `size` | World-space billboard scale |
 | `collisionSize` | Collider half-extents when different from visual size |
 
 Prefer **sprite sheets** for characters: one texture, one draw call, UV windows shift per frame. Set `filter: 'nearest'` on the sheet for crisp pixel art.
 
 Use [SPRITE_TYPE](/docs/api/entity/variables/SPRITE_TYPE) with `getEntityByName` on your stage handle for typed lookup ([Lookup and destroy](/docs/entities/lookup-and-destroy)).
+
+## Recoloring sprites
+
+Use [createPaletteSwap](/docs/api/graphics/functions/createPaletteSwap) to replace specific colors, or supply a [SpriteColorShader](/docs/api/graphics/type-aliases/SpriteColorShader) for a custom effect. Both work on single images, image lists and sprite sheets. You can change one sprite's colors without editing its texture or restarting its animation.
+
+The example in `website/snippets/entities/sprite-colors.ts` draws a red potion and starts it with a green palette. With the default keyboard controls, press **Z** to swap the red and blue channels, **X** to restore the original red, and **A** to reapply green.
+
+```typescript
+import { createGame } from '@zylem/game-lib/core';
+import { createSprite } from '@zylem/game-lib/entity';
+import {
+	createPaletteSwap,
+	graphicsToDataURL,
+	type SpriteColorShader,
+} from '@zylem/game-lib/graphics';
+
+const file = graphicsToDataURL({ width: 12, height: 12 }, [
+	{ type: 'rect', x: 4, y: 1, width: 4, height: 2, fill: '#bbbbbb' },
+	{ type: 'rect', x: 5, y: 3, width: 2, height: 2, fill: '#ef3848' },
+	{ type: 'rect', x: 2, y: 5, width: 8, height: 6, fill: '#ef3848' },
+	{ type: 'rect', x: 3, y: 6, width: 1, height: 2, fill: '#ffffff' },
+]);
+
+const green = createPaletteSwap({ '#ef3848': '#24bd74' });
+const blue: SpriteColorShader = (rgb) => rgb.bgr;
+
+const potion = createSprite({
+	images: [{ name: 'potion', file, filter: 'nearest' }],
+	size: [3, 3, 1],
+	collision: { static: true },
+	colorShader: green,
+});
+
+potion.onUpdate(({ inputs }) => {
+	const { A, B, X } = inputs.p1.buttons;
+	if (A.pressed) potion.setColorShader(blue);
+	if (B.pressed) potion.setColorShader(null);
+	if (X.pressed) potion.setColorShader(green);
+});
+
+createGame(potion).start();
+```
+
+Each call to [setColorShader](/docs/api/entity/classes/ZylemSprite#setcolorshader) replaces the previous effect. The blue shader receives the original red pixels. Pass `null` to remove the effect.
+
+- **Exact colors** — Use six-digit sRGB hex strings (`#RRGGBB`) for both sides of each swap. All entries match the original pixel, so one replacement cannot trigger another. Unmatched colors keep their original values.
+- **Filtering** — Set `filter: 'nearest'` on each image to avoid blending adjacent colors. Sheets use nearest filtering by default. Linear filtering can produce intermediate shades that miss an exact match.
+- **Custom shaders** — A Three.js Shading Language (TSL) callback receives a linear RGB `Node<'vec3'>` and returns a `Node<'vec3'>`. Use node operations such as `rgb.bgr` or `rgb.mul(0.5)`. Zylem supplies the current frame and preserves its alpha.
 
 ## Text
 
@@ -76,5 +125,6 @@ For world-space labels, set `stickToViewport: false` and position the entity lik
 ## API reference
 
 - [createSprite](/docs/api/entity/functions/createSprite) · [ZylemSprite](/docs/api/entity/classes/ZylemSprite) · [SPRITE_TYPE](/docs/api/entity/variables/SPRITE_TYPE)
+- [createPaletteSwap](/docs/api/graphics/functions/createPaletteSwap) · [SpriteColorShader](/docs/api/graphics/type-aliases/SpriteColorShader) · [setColorShader](/docs/api/entity/classes/ZylemSprite#setcolorshader)
 - [createText](/docs/api/entity/functions/createText) · [ZylemText](/docs/api/entity/classes/ZylemText) · [TEXT_TYPE](/docs/api/entity/variables/TEXT_TYPE)
 - [SpriteSheet](/docs/api/entity/type-aliases/SpriteSheet) · [SpriteAnimation](/docs/api/entity/type-aliases/SpriteAnimation)
